@@ -213,12 +213,27 @@ export default function Login() {
               </Button>
             </form>
 
-            <p className="text-xs text-center mt-7" style={{ color: '#94a3b8' }}>
-              Need access?{' '}
-              <span className="font-semibold cursor-default" style={{ color: '#1e3a8a' }}>
-                Contact your admin.
-              </span>
-            </p>
+            <div className="mt-6 pt-5" style={{ borderTop: '1px dashed #e2e8f0' }}>
+              <p className="text-xs text-center mb-3 font-medium" style={{ color: '#94a3b8' }}>Quick fill — Demo</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setEmail('Mishraji@helpdesk.com'); setPassword('yash3010'); }}
+                  className="text-xs font-semibold py-2 px-3 rounded-lg transition-all duration-150 hover:-translate-y-0.5"
+                  style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
+                >
+                  Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setEmail('agent@helpdesk.com'); setPassword('Agent@123456'); }}
+                  className="text-xs font-semibold py-2 px-3 rounded-lg transition-all duration-150 hover:-translate-y-0.5"
+                  style={{ backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' }}
+                >
+                  Test Agent
+                </button>
+              </div>
+            </div>
           </div>
 
 

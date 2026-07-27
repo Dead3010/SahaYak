@@ -43,6 +43,7 @@ export default function Tickets() {
   const [priority, setPriority] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [jumpInput, setJumpInput] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
 
@@ -483,6 +484,33 @@ export default function Tickets() {
                 {label}
               </button>
             ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-400">Jump to page:</span>
+            <input
+              type="number"
+              min={1}
+              max={totalPages}
+              value={jumpInput}
+              onChange={(e) => setJumpInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const n = parseInt(jumpInput);
+                  if (!isNaN(n) && n >= 1 && n <= totalPages) { setPage(n); setJumpInput(''); }
+                }
+              }}
+              placeholder={String(page)}
+              className="w-14 h-7 text-center text-sm rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            <button
+              onClick={() => {
+                const n = parseInt(jumpInput);
+                if (!isNaN(n) && n >= 1 && n <= totalPages) { setPage(n); setJumpInput(''); }
+              }}
+              className="h-7 px-3 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors duration-150"
+            >
+              Go
+            </button>
           </div>
           <p className="text-xs text-slate-400">
             Showing {Math.min((page - 1) * 20 + 1, total)}–{Math.min(page * 20, total)} of {total} tickets
