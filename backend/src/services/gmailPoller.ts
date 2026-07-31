@@ -1,7 +1,7 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser, ParsedMail } from 'mailparser';
 import { prisma } from '../lib/prisma';
-import { classifyTicket, scorePriority } from './aiService';
+import { classifyTicket, scorePriority, isGenuineSupportEmail } from './aiService';
 import { triggerAutoResolve } from '../controllers/ticketController';
 
 const POLL_INTERVAL_MS = 30_000;
@@ -58,6 +58,14 @@ async function fetchUnreadEmails() {
             const body = parsed.text || (typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, '') : '') || '';
 
             if (!fromEmail || !body) continue;
+
+            // Skip non-support emails (newsletters, promos, automated notifications, etc.)
+            const genuine = await isGenuineSupportEmail(subject, body, fromEmail).catch(() => true);
+            if (!genuine) {
+              console.log(`[GmailPoller] Skipped non-support email: "${subject}" from ${fromEmail}`);
+              client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
+              continue;
+            }
 
             // Extract product from subject tag e.g. "[Sangam]"
             const SUBJECT_PRODUCT_MAP: Record<string, string> = {

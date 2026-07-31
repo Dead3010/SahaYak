@@ -295,6 +295,38 @@ Analyze the image and respond in this exact JSON format (no markdown, no code fe
   };
 }
 
+export async function isGenuineSupportEmail(subject: string, body: string, fromEmail: string): Promise<boolean> {
+  const model = getClient().getGenerativeModel({ model: MODEL });
+  const result = await withRetry(() =>
+    model.generateContent(
+      `You are a support inbox filter. Decide if this email is a genuine support request that deserves a ticket.
+
+From: ${fromEmail}
+Subject: ${subject}
+Body (first 500 chars): ${body.slice(0, 500)}
+
+Answer only YES or NO.
+
+Create a ticket (YES) for:
+- Genuine questions about a product or service
+- Bug reports or technical issues
+- Refund or billing inquiries
+- Account problems
+- Feature requests or complaints
+- App-related inquiries
+
+Skip (NO) for:
+- Newsletters, marketing, or promotional emails
+- Automated notifications (order confirmations, shipping updates, receipts)
+- Spam or phishing
+- Out-of-office auto-replies
+- Social media digests or subscription digests
+- Emails where the sender is a no-reply address`
+    )
+  );
+  return safeText(result).toUpperCase().startsWith('YES');
+}
+
 export async function isSupportQuery(text: string): Promise<boolean> {
   const model = getClient().getGenerativeModel({ model: MODEL });
   const result = await withRetry(() =>
