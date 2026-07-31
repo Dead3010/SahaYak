@@ -4,7 +4,7 @@ import { Role } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 
-const USER_SELECT = { id: true, email: true, name: true, role: true, phone: true, createdAt: true } as const;
+const USER_SELECT = { id: true, email: true, name: true, role: true, phone: true, teamId: true, createdAt: true } as const;
 
 const parseRole = (role: unknown): Role => (role === 'ADMIN' ? 'ADMIN' : 'AGENT');
 
