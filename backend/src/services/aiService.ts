@@ -1,72 +1,69 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const MODEL = 'gemini-flash-latest';
+// ─────────────────────────────────────────────────────────────────────────────
+// Local AI backends — no API key, no rate limits.
+//   • Intent (Lead/Report/General)  → your own classifier (Python) in /ml
+//   • Everything generative          → Ollama (local LLM)
+// ─────────────────────────────────────────────────────────────────────────────
+const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
+const CLASSIFIER_URL = process.env.CLASSIFIER_URL || 'http://localhost:8000';
 
-const getClient = () => new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-
-const safeText = (result: { response: { text: () => string } }): string => {
-  try { return result.response.text().trim(); } catch { return ''; }
-};
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function withRetry<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
-  for (let i = 0; i < retries; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const isRateLimit = msg.includes('429') || msg.toLowerCase().includes('quota');
-      if (isRateLimit && i < retries - 1) {
-        const delay = (i + 1) * 15000;
-        console.log(`[AI] Rate limited, retrying in ${delay / 1000}s...`);
-        await sleep(delay);
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw new Error('Max retries exceeded');
+async function ollamaGenerate(
+  prompt: string,
+  opts: { system?: string; json?: boolean; temperature?: number } = {}
+): Promise<string> {
+  const res = await fetch(`${OLLAMA_URL}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: OLLAMA_MODEL,
+      prompt,
+      ...(opts.system ? { system: opts.system } : {}),
+      ...(opts.json ? { format: 'json' } : {}),
+      stream: false,
+      keep_alive: '30m', // keep the model loaded in RAM to avoid cold-start delays
+      options: { temperature: opts.temperature ?? 0.3 },
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!res.ok) throw new Error(`Ollama ${res.status}: ${await res.text().catch(() => '')}`);
+  const data = (await res.json()) as { response?: string };
+  return (data.response || '').trim();
 }
+
+async function ollamaChat(
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  temperature = 0.4
+): Promise<string> {
+  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: OLLAMA_MODEL, messages, stream: false, keep_alive: '30m', options: { temperature } }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!res.ok) throw new Error(`Ollama ${res.status}`);
+  const data = (await res.json()) as { message?: { content?: string } };
+  return (data.message?.content || '').trim();
+}
+
+const stripFences = (text: string): string =>
+  text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
 
 export function parseGeminiError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes('429') || msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('rate limit'))
-    return 'Gemini API daily quota exceeded. Try again tomorrow or upgrade to a paid plan.';
-  if (msg.includes('400') || msg.toLowerCase().includes('api key') || msg.toLowerCase().includes('invalid'))
-    return 'Invalid GEMINI_API_KEY. Check your .env file.';
-  if (msg.includes('403'))
-    return 'GEMINI_API_KEY does not have permission to use this model.';
-  return `Gemini API error: ${msg}`;
+  if (msg.includes('ECONNREFUSED') || msg.toLowerCase().includes('fetch failed') || msg.includes('11434'))
+    return 'Local AI (Ollama) is not reachable. Make sure Ollama is running (ollama serve).';
+  if (msg.toLowerCase().includes('model') && msg.toLowerCase().includes('not found'))
+    return `Ollama model "${OLLAMA_MODEL}" not found. Run: ollama pull ${OLLAMA_MODEL}`;
+  return `AI error: ${msg}`;
 }
 
-export async function classifyTicket(
-  subject: string,
-  body: string
-): Promise<TicketCategory> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await withRetry(() => model.generateContent(
-    `Classify this support ticket into exactly one of these categories: GENERAL_QUESTION, TECHNICAL_QUESTION, REFUND_REQUEST.
-
-Subject: ${subject}
-Body: ${body}
-
-Respond with ONLY the category name, nothing else.`
-  ));
-
-  const text = safeText(result).toUpperCase();
-  if (text.includes('REFUND')) return 'REFUND_REQUEST';
-  if (text.includes('TECHNICAL')) return 'TECHNICAL_QUESTION';
-  return 'GENERAL_QUESTION';
-}
-
-const CLASSIFIER_URL = process.env.CLASSIFIER_URL || 'http://localhost:8000';
-
+// ── Intent: Lead / Report / General ─────────────────────────────────────────
 // Primary path: your OWN local classifier (no API key, no rate limit).
-// Falls back to Gemini if that service is down, then to GENERAL so nothing is ever lost.
+// Falls back to the local LLM if that service is down, then to GENERAL.
 export async function classifyIntent(subject: string, body: string): Promise<TicketType> {
   try {
     const res = await fetch(`${CLASSIFIER_URL}/classify`, {
@@ -81,44 +78,59 @@ export async function classifyIntent(subject: string, body: string): Promise<Tic
       if (t === 'LEAD' || t === 'REPORT' || t === 'GENERAL') return t as TicketType;
     }
   } catch {
-    // local classifier unavailable — fall through to Gemini
+    // local classifier unavailable — fall through to the LLM
   }
 
   try {
-    return await classifyIntentGemini(subject, body);
+    return await classifyIntentLLM(subject, body);
   } catch {
     return 'GENERAL';
   }
 }
 
-async function classifyIntentGemini(subject: string, body: string): Promise<TicketType> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await withRetry(() => model.generateContent(
-    `You are a triage system for an incoming email / WhatsApp message. Read it and classify the sender's intent into exactly one of: LEAD, REPORT, GENERAL.
-
-- LEAD: sales / business interest from a prospective customer — wants to buy, asks about pricing/plans/quote, requests a demo, product enquiry before purchase, partnership or business proposal.
-- REPORT: an existing user reporting a problem — bug, error, something not working, complaint, technical issue, account problem, or a refund/billing request.
-- GENERAL: greetings, general how-to questions, information requests, or anything that does not clearly fit LEAD or REPORT.
+async function classifyIntentLLM(subject: string, body: string): Promise<TicketType> {
+  const text = await ollamaGenerate(
+    `Classify the sender's intent into exactly one of: LEAD, REPORT, GENERAL.
+- LEAD: sales/business interest — wants to buy, pricing, quote, demo request, product enquiry, partnership.
+- REPORT: an existing user reporting a problem — bug, error, complaint, technical issue, refund/billing.
+- GENERAL: greetings, how-to, general info, or anything that does not clearly fit LEAD or REPORT.
 
 Subject: ${subject}
 Body: ${body}
 
-Respond with ONLY one word: LEAD, REPORT, or GENERAL.`
-  ));
-
-  const text = safeText(result).toUpperCase();
-  if (text.includes('LEAD')) return 'LEAD';
-  if (text.includes('REPORT')) return 'REPORT';
+Respond with ONLY one word: LEAD, REPORT, or GENERAL.`,
+    { temperature: 0 }
+  );
+  const t = text.toUpperCase();
+  if (t.includes('LEAD')) return 'LEAD';
+  if (t.includes('REPORT')) return 'REPORT';
   return 'GENERAL';
 }
 
+// ── Category ─────────────────────────────────────────────────────────────────
+export async function classifyTicket(subject: string, body: string): Promise<TicketCategory> {
+  const text = (await ollamaGenerate(
+    `Classify this support ticket into exactly one of these categories: GENERAL_QUESTION, TECHNICAL_QUESTION, REFUND_REQUEST.
+
+Subject: ${subject}
+Body: ${body}
+
+Respond with ONLY the category name, nothing else.`,
+    { temperature: 0 }
+  )).toUpperCase();
+
+  if (text.includes('REFUND')) return 'REFUND_REQUEST';
+  if (text.includes('TECHNICAL')) return 'TECHNICAL_QUESTION';
+  return 'GENERAL_QUESTION';
+}
+
+// ── Priority ─────────────────────────────────────────────────────────────────
 export async function scorePriority(
   subject: string,
   body: string,
   category: TicketCategory
 ): Promise<TicketPriority> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await withRetry(() => model.generateContent(
+  const text = (await ollamaGenerate(
     `You are a support triage system. Score the priority of this ticket as exactly one of: LOW, MEDIUM, HIGH, URGENT.
 
 Guidelines:
@@ -131,30 +143,29 @@ Category context: ${category.replace(/_/g, ' ')}
 Subject: ${subject}
 Body: ${body}
 
-Respond with ONLY the priority level, nothing else.`
-  ));
+Respond with ONLY the priority level, nothing else.`,
+    { temperature: 0 }
+  )).toUpperCase();
 
-  const text = safeText(result).toUpperCase();
   if (text.includes('URGENT')) return 'URGENT';
   if (text.includes('HIGH')) return 'HIGH';
   if (text.includes('LOW')) return 'LOW';
   return 'MEDIUM';
 }
 
+// ── Summary ──────────────────────────────────────────────────────────────────
 export async function summarizeTicket(subject: string, body: string): Promise<string> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await withRetry(() => model.generateContent(
+  return ollamaGenerate(
     `Summarize this support ticket in 2-3 concise sentences. Focus on the core issue and what the customer needs.
 
 Subject: ${subject}
 Body: ${body}
 
 Write only the summary, no preamble.`
-  ));
-
-  return safeText(result);
+  );
 }
 
+// ── Auto-resolve from knowledge base ─────────────────────────────────────────
 export type AutoResolveResult =
   | { status: 'resolved'; reply: string }
   | { status: 'escalate'; reason: string }
@@ -164,9 +175,7 @@ export async function autoResolveFromKB(subject: string, body: string): Promise<
   const kbPath = join(__dirname, 'knowledge-base (2).md');
   const knowledgeBase = readFileSync(kbPath, 'utf-8');
 
-  const model = getClient().getGenerativeModel({ model: MODEL });
-
-  const result = await model.generateContent(
+  const text = stripFences(await ollamaGenerate(
     `You are a support agent. Using ONLY the knowledge base below, decide how to handle this ticket.
 
 KNOWLEDGE BASE:
@@ -186,11 +195,9 @@ Respond in this exact JSON format (no markdown, no code fences):
 or
 {"decision":"ESCALATE","reason":"<short reason>"}
 or
-{"decision":"UNRESOLVED"}`
-  );
-
-  let text = safeText(result);
-  text = text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+{"decision":"UNRESOLVED"}`,
+    { json: true }
+  ));
 
   try {
     const parsed = JSON.parse(text);
@@ -202,6 +209,7 @@ or
   }
 }
 
+// ── Language detection + translation ─────────────────────────────────────────
 export interface LanguageDetectionResult {
   language: string;
   languageName: string;
@@ -213,11 +221,8 @@ export async function detectAndTranslate(
   subject: string,
   body: string
 ): Promise<LanguageDetectionResult> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-
-  const result = await withRetry(() =>
-    model.generateContent(
-      `Detect the language of this support ticket. If it is NOT English, translate the subject and body to English.
+  const text = stripFences(await ollamaGenerate(
+    `Detect the language of this support ticket. If it is NOT English, translate the subject and body to English.
 
 Subject: ${subject}
 Body: ${body}
@@ -227,12 +232,9 @@ If already English:
 {"language":"en","languageName":"English"}
 
 If non-English:
-{"language":"<ISO 639-1 code>","languageName":"<English name of language>","translatedSubject":"<English translation>","translatedBody":"<English translation>"}`
-    )
-  );
-
-  let text = safeText(result);
-  text = text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+{"language":"<ISO 639-1 code>","languageName":"<English name of language>","translatedSubject":"<English translation>","translatedBody":"<English translation>"}`,
+    { json: true }
+  ));
 
   try {
     const parsed = JSON.parse(text);
@@ -242,6 +244,7 @@ If non-English:
   return { language: 'en', languageName: 'English' };
 }
 
+// ── Bug analysis (Sentry crashes) ────────────────────────────────────────────
 export interface BugAnalysisResult {
   rootCause: string;
   likelyCause: string;
@@ -253,11 +256,8 @@ export async function analyzeBug(
   errorTitle: string,
   stepsText: string
 ): Promise<BugAnalysisResult> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-
-  const result = await withRetry(() =>
-    model.generateContent(
-      `You are a senior software engineer analyzing a bug report.
+  const text = stripFences(await ollamaGenerate(
+    `You are a senior software engineer analyzing a bug report.
 
 Error: ${errorTitle}
 
@@ -270,12 +270,9 @@ Respond in this exact JSON format (no markdown, no code fences):
   "likelyCause": "<1 sentence: what the user did that triggered it>",
   "confidence": <number 0-100>,
   "suggestedFix": "<1 sentence: how to fix it>"
-}`
-    )
-  );
-
-  let text = safeText(result);
-  text = text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+}`,
+    { json: true }
+  ));
 
   try {
     const parsed = JSON.parse(text);
@@ -297,11 +294,10 @@ Respond in this exact JSON format (no markdown, no code fences):
   };
 }
 
+// ── Spam / genuineness filters ───────────────────────────────────────────────
 export async function isGenuineSupportEmail(subject: string, body: string, fromEmail: string): Promise<boolean> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await withRetry(() =>
-    model.generateContent(
-      `You are a support inbox filter. Decide if this email is a genuine support request that deserves a ticket.
+  const text = await ollamaGenerate(
+    `You are a support inbox filter. Decide if this email is a genuine support request that deserves a ticket.
 
 From: ${fromEmail}
 Subject: ${subject}
@@ -323,54 +319,54 @@ Skip (NO) for:
 - Spam or phishing
 - Out-of-office auto-replies
 - Social media digests or subscription digests
-- Emails where the sender is a no-reply address`
-    )
+- Emails where the sender is a no-reply address`,
+    { temperature: 0 }
   );
-  return safeText(result).toUpperCase().startsWith('YES');
+  return text.toUpperCase().startsWith('YES');
 }
 
-export async function isSupportQuery(text: string): Promise<boolean> {
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await withRetry(() =>
-    model.generateContent(
-      `Is this message a genuine customer support query? Answer only YES or NO.
+export async function isSupportQuery(message: string): Promise<boolean> {
+  const text = await ollamaGenerate(
+    `Is this message a genuine customer support query? Answer only YES or NO.
 
-Message: "${text}"
+Message: "${message}"
 
 Rules:
 - YES: questions about products, billing, refunds, account issues, technical problems, feature requests, complaints
-- NO: casual greetings, random chit-chat, personal conversations, emojis only, gibberish, test messages`
-    )
+- NO: casual greetings, random chit-chat, personal conversations, emojis only, gibberish, test messages`,
+    { temperature: 0 }
   );
-  return safeText(result).toUpperCase().includes('YES');
+  return text.toUpperCase().includes('YES');
 }
 
+// ── Ganga chatbot ────────────────────────────────────────────────────────────
 export async function chatWithGanga(
   message: string,
   history: Array<{ role: 'user' | 'model'; parts: string }>,
   kbContext: string
 ): Promise<string> {
-  const model = getClient().getGenerativeModel({
-    model: MODEL,
-    systemInstruction: `You are Ganga, a friendly and helpful support assistant for SahaYak AI.
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    {
+      role: 'system',
+      content: `You are Ganga, a friendly and helpful support assistant for SahaYak AI.
 Answer questions ONLY based on the knowledge base provided below.
 If the knowledge base does not contain a relevant answer, politely say you don't have that information and suggest the user submit a support ticket.
 Be warm, concise, and helpful. Use simple language.
 
 KNOWLEDGE BASE:
 ${kbContext}`,
-  });
+    },
+    ...history.map((h) => ({
+      role: (h.role === 'model' ? 'assistant' : 'user') as 'assistant' | 'user',
+      content: h.parts,
+    })),
+    { role: 'user', content: message },
+  ];
 
-  const geminiHistory = history.map((h) => ({
-    role: h.role,
-    parts: [{ text: h.parts }],
-  }));
-
-  const chat = model.startChat({ history: geminiHistory });
-  const result = await withRetry(() => chat.sendMessage(message));
-  return safeText(result);
+  return ollamaChat(messages);
 }
 
+// ── Suggested reply for agents ───────────────────────────────────────────────
 export async function suggestReply(
   subject: string,
   body: string,
@@ -382,8 +378,7 @@ export async function suggestReply(
       ? knowledgeBase.map((k) => `### ${k.title}\n${k.content}`).join('\n\n')
       : 'No relevant knowledge base articles found.';
 
-  const model = getClient().getGenerativeModel({ model: MODEL });
-  const result = await model.generateContent(
+  return ollamaGenerate(
     `You are a helpful support agent. Write a professional, friendly reply to this support ticket.
 Detect the language of the ticket and respond in the same language.
 Use the knowledge base articles below to provide accurate information.
@@ -398,8 +393,7 @@ Ticket Body: ${body}
 Knowledge Base:
 ${kbContext}
 
-Write only the reply email body (no subject line, no "From/To" headers). Start with a greeting.`
+Write only the reply email body (no subject line, no "From/To" headers). Start with a greeting.`,
+    { temperature: 0.5 }
   );
-
-  return safeText(result);
 }
