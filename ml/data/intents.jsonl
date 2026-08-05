@@ -1,0 +1,89 @@
+{"text": "What is the pricing for SahaYak AI? We want to buy for our team.", "label": "LEAD"}
+{"text": "I would like to request a demo of your product.", "label": "LEAD"}
+{"text": "Interested in Sangam for our organization, please share plans and cost.", "label": "LEAD"}
+{"text": "How much does the enterprise plan cost?", "label": "LEAD"}
+{"text": "We are looking to purchase a helpdesk solution, can we schedule a call?", "label": "LEAD"}
+{"text": "Kya aapke product ka demo mil sakta hai?", "label": "LEAD"}
+{"text": "Pricing details bhejiye, hum kharidna chahte hain.", "label": "LEAD"}
+{"text": "Do you offer bulk licenses? Need it for 50 agents.", "label": "LEAD"}
+{"text": "I am interested in a partnership opportunity.", "label": "LEAD"}
+{"text": "Can you share a quote for Sanchay?", "label": "LEAD"}
+{"text": "We want to try your software for our company, what are the plans?", "label": "LEAD"}
+{"text": "Looking for a CRM, is Synapse suitable for us?", "label": "LEAD"}
+{"text": "Please contact me regarding purchasing your service.", "label": "LEAD"}
+{"text": "Sugam ke charges kya hain? Team ke liye chahiye.", "label": "LEAD"}
+{"text": "Requesting a product demo for evaluation.", "label": "LEAD"}
+{"text": "What features are in the premium tier and what is the price?", "label": "LEAD"}
+{"text": "Hi, we would like to onboard our startup, please share pricing.", "label": "LEAD"}
+{"text": "Interested in your annual subscription, need details.", "label": "LEAD"}
+{"text": "Can we get a free trial and then pricing info?", "label": "LEAD"}
+{"text": "I want to book a demo next week.", "label": "LEAD"}
+{"text": "Hamari company aapka tool lena chahti hai, cost bataiye.", "label": "LEAD"}
+{"text": "Need a proposal and pricing for 200 users.", "label": "LEAD"}
+{"text": "Are there discounts for NGOs? We plan to buy.", "label": "LEAD"}
+{"text": "Please send brochure and price list.", "label": "LEAD"}
+{"text": "We are evaluating vendors, can you present your product to us?", "label": "LEAD"}
+{"text": "How do I become a reseller partner?", "label": "LEAD"}
+{"text": "Interested in SahaYak, what is the monthly fee?", "label": "LEAD"}
+{"text": "Demo chahiye product ka, kaise book karein?", "label": "LEAD"}
+{"text": "Want to upgrade to the paid plan, share options and cost.", "label": "LEAD"}
+{"text": "Looking to buy a WhatsApp support tool, what is the pricing?", "label": "LEAD"}
+{"text": "The app is showing a 500 error when I click save.", "label": "REPORT"}
+{"text": "I cannot login, it says invalid credentials even though my password is correct.", "label": "REPORT"}
+{"text": "Payment failed but money was deducted, please refund.", "label": "REPORT"}
+{"text": "The dashboard is not loading, just a blank white screen.", "label": "REPORT"}
+{"text": "Bug: tickets are not getting assigned to agents.", "label": "REPORT"}
+{"text": "App crash ho raha hai jab main report kholta hoon.", "label": "REPORT"}
+{"text": "Refund chahiye, order galat aaya hai.", "label": "REPORT"}
+{"text": "Getting an error 'column does not exist' on the tickets page.", "label": "REPORT"}
+{"text": "WhatsApp messages are not being received in the app.", "label": "REPORT"}
+{"text": "The email notifications stopped working since yesterday.", "label": "REPORT"}
+{"text": "I found a bug in the login page, it freezes completely.", "label": "REPORT"}
+{"text": "Site down hai, kuch bhi open nahi ho raha.", "label": "REPORT"}
+{"text": "My account got locked, please help me regain access.", "label": "REPORT"}
+{"text": "The AI reply feature is throwing an error.", "label": "REPORT"}
+{"text": "Double charged on my card, need a refund immediately.", "label": "REPORT"}
+{"text": "Page not responding when I submit a new ticket.", "label": "REPORT"}
+{"text": "Error 429 aa raha hai baar baar.", "label": "REPORT"}
+{"text": "The search is broken, no results show up.", "label": "REPORT"}
+{"text": "Unable to upload the image, it fails every time.", "label": "REPORT"}
+{"text": "Notifications ki ghanti kaam nahi kar rahi.", "label": "REPORT"}
+{"text": "There is a broken button on the teams page.", "label": "REPORT"}
+{"text": "System is very slow and keeps timing out.", "label": "REPORT"}
+{"text": "I reported this issue last week and it is still not fixed.", "label": "REPORT"}
+{"text": "Login page pe error aa raha hai, access nahi ho raha.", "label": "REPORT"}
+{"text": "The report is generating wrong numbers.", "label": "REPORT"}
+{"text": "App keeps logging me out randomly.", "label": "REPORT"}
+{"text": "Refund request: the service did not work as promised.", "label": "REPORT"}
+{"text": "Getting 'internal server error' on the dashboard.", "label": "REPORT"}
+{"text": "Mera payment fail hua par paisa cut gaya.", "label": "REPORT"}
+{"text": "Hi, how are you?", "label": "GENERAL"}
+{"text": "Hello, I have a general question.", "label": "GENERAL"}
+{"text": "How do I change my profile picture?", "label": "GENERAL"}
+{"text": "What are your working hours?", "label": "GENERAL"}
+{"text": "Thanks for the help!", "label": "GENERAL"}
+{"text": "Namaste, ek sawaal tha.", "label": "GENERAL"}
+{"text": "How can I reset my password?", "label": "GENERAL"}
+{"text": "Where can I find the user guide?", "label": "GENERAL"}
+{"text": "Good morning team.", "label": "GENERAL"}
+{"text": "Can you tell me how to add a new agent?", "label": "GENERAL"}
+{"text": "What is this app about?", "label": "GENERAL"}
+{"text": "How do I export my tickets?", "label": "GENERAL"}
+{"text": "Is there a mobile app available?", "label": "GENERAL"}
+{"text": "Thank you, that resolved my query.", "label": "GENERAL"}
+{"text": "Aapka office kahan hai?", "label": "GENERAL"}
+{"text": "How do I contact support?", "label": "GENERAL"}
+{"text": "Just wanted to say the app looks nice.", "label": "GENERAL"}
+{"text": "Kya aap Hindi support karte hain?", "label": "GENERAL"}
+{"text": "How to change language settings?", "label": "GENERAL"}
+{"text": "What does the priority field mean?", "label": "GENERAL"}
+{"text": "Can I use this on my phone?", "label": "GENERAL"}
+{"text": "Hello, just testing the chat.", "label": "GENERAL"}
+{"text": "How do I mark a ticket as resolved?", "label": "GENERAL"}
+{"text": "General enquiry about your features.", "label": "GENERAL"}
+{"text": "Kaise use karte hain ye app?", "label": "GENERAL"}
+{"text": "Where is the settings page?", "label": "GENERAL"}
+{"text": "Good evening, I have a quick question.", "label": "GENERAL"}
+{"text": "How do I invite team members?", "label": "GENERAL"}
+{"text": "Thanks a lot for your support.", "label": "GENERAL"}
+{"text": "What is the difference between open and closed status?", "label": "GENERAL"}

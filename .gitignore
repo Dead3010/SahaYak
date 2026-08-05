@@ -36,3 +36,10 @@ Claude/
 playwright-report/
 test-results/
 coverage/
+
+# Python / ML
+__pycache__/
+*.pyc
+ml/model/
+ml/data/tickets_export.jsonl
+.venv/

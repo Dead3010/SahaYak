@@ -63,10 +63,35 @@ Respond with ONLY the category name, nothing else.`
   return 'GENERAL_QUESTION';
 }
 
-export async function classifyIntent(
-  subject: string,
-  body: string
-): Promise<TicketType> {
+const CLASSIFIER_URL = process.env.CLASSIFIER_URL || 'http://localhost:8000';
+
+// Primary path: your OWN local classifier (no API key, no rate limit).
+// Falls back to Gemini if that service is down, then to GENERAL so nothing is ever lost.
+export async function classifyIntent(subject: string, body: string): Promise<TicketType> {
+  try {
+    const res = await fetch(`${CLASSIFIER_URL}/classify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject, body }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { intent?: string };
+      const t = (data.intent || '').toUpperCase();
+      if (t === 'LEAD' || t === 'REPORT' || t === 'GENERAL') return t as TicketType;
+    }
+  } catch {
+    // local classifier unavailable — fall through to Gemini
+  }
+
+  try {
+    return await classifyIntentGemini(subject, body);
+  } catch {
+    return 'GENERAL';
+  }
+}
+
+async function classifyIntentGemini(subject: string, body: string): Promise<TicketType> {
   const model = getClient().getGenerativeModel({ model: MODEL });
   const result = await withRetry(() => model.generateContent(
     `You are a triage system for an incoming email / WhatsApp message. Read it and classify the sender's intent into exactly one of: LEAD, REPORT, GENERAL.
