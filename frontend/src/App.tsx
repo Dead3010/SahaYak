@@ -54,7 +54,7 @@ export default function App() {
             }
           >
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/tickets" element={<Tickets />} />
+            <Route path="/tickets" element={<Tickets typeFilter="GENERAL" />} />
             <Route path="/leads" element={<Leads />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/tickets/:id" element={<TicketDetail />} />

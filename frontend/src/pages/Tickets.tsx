@@ -149,8 +149,8 @@ export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets
           <p className="text-sm text-slate-500 mt-1">{total} total {noun}</p>
         </div>
 
-        {/* Stat cards — global status counts only make sense on the All-tickets view */}
-        {stats && !typeFilter && (
+        {/* Stat cards — shown on the general Tickets view, hidden on Leads/Reports */}
+        {stats && typeFilter !== 'LEAD' && typeFilter !== 'REPORT' && (
           <div className="flex items-center gap-3 flex-1 justify-center flex-wrap">
             {statConfig.map(({ label, key, statusFilter, icon: Icon, iconColor, numColor, cardBorder, cardBg }) => (
               <button
