@@ -1,9 +1,23 @@
 import { Router, Request, Response } from 'express';
 import { authenticate, requireAdmin } from '../middleware/auth';
 import { AuthRequest } from '../middleware/auth';
-import { sendEmail } from '../services/emailService';
+import { prisma } from '../lib/prisma';
+import { scorePriority } from '../services/aiService';
+import { Product } from '@prisma/client';
 
 const router = Router();
+
+// Best-effort: map the "interested in" text to one of our products
+function interestToProduct(interest?: string): Product | null {
+  if (!interest) return null;
+  const s = interest.toLowerCase();
+  if (s.includes('sahayak')) return 'SAHAYAK';
+  if (s.includes('sangam')) return 'SANGAM';
+  if (s.includes('sanchay')) return 'SANCHAY';
+  if (s.includes('sugam')) return 'SUGAM';
+  if (s.includes('synapse')) return 'SYNAPSE';
+  return null;
+}
 
 router.get('/', authenticate, requireAdmin, (_req: AuthRequest, res: Response) => {
   res.json({
@@ -20,18 +34,29 @@ router.post('/report-issue', async (req: Request, res: Response) => {
   }
 
   try {
-    const notifyEmail = (process.env.NOTIFICATION_EMAIL || process.env.GMAIL_USER || '').trim();
-    const appTag = process.env.APP_NAME ? `\n\n— Sent from: ${process.env.APP_NAME}` : '';
-    await sendEmail({
-      to: notifyEmail,
-      toName: 'SahaYak AI',
-      subject: `Login Issue Report from ${name}${process.env.APP_NAME ? ` [${process.env.APP_NAME}]` : ''}`,
-      body: `You have a new login issue report:\n\nName: ${name}\nEmail: ${email}\n\nIssue:\n${message}${appTag}`,
+    // A reported login/access issue is a support report — create it directly as a
+    // REPORT ticket (deterministic, works even when the AI is unavailable).
+    const body = `Login / access issue reported:\n\nName: ${name}\nEmail: ${email}\n\nIssue:\n${message}`;
+    const ticket = await prisma.ticket.create({
+      data: {
+        subject: `Login Issue from ${name}`,
+        body,
+        fromEmail: email,
+        fromName: name,
+        source: 'MANUAL',
+        type: 'REPORT',
+        category: 'TECHNICAL_QUESTION',
+      },
     });
+
+    scorePriority(ticket.subject, body, ticket.category)
+      .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))
+      .catch(() => {});
+
     res.json({ ok: true });
   } catch (err) {
-    console.error('report-issue email error:', err);
-    res.status(500).json({ error: 'Failed to send report' });
+    console.error('report-issue error:', err);
+    res.status(500).json({ error: 'Failed to submit report' });
   }
 });
 
@@ -51,20 +76,40 @@ router.post('/report-bug', async (req: Request, res: Response) => {
   }
 
   try {
-    const notifyEmail = (process.env.NOTIFICATION_EMAIL || process.env.GMAIL_USER || '').trim();
-    const productLabel = product ? (PRODUCT_LABELS[product as string] ?? product) : (process.env.APP_NAME ?? null);
-    const tagline = productLabel ? `\n\n— Sent from: ${productLabel}` : '';
+    // A bug report is a support report — create it directly as a REPORT ticket
+    // (deterministic; no AI needed, works even when the AI quota is exhausted).
+    const isKnownProduct = product ? !!PRODUCT_LABELS[product as string] : false;
+    const productLabel = isKnownProduct ? PRODUCT_LABELS[product as string] : null;
     const subjectTag = productLabel ? ` [${productLabel}]` : '';
-    await sendEmail({
-      to: notifyEmail,
-      toName: 'SahaYak AI',
-      subject: `Bug Report from ${name}${subjectTag}`,
-      body: `You have a new bug report:\n\nName: ${name}\nEmail: ${email}${product ? `\nProduct: ${productLabel}` : ''}${area ? `\nAffected Area: ${area}` : ''}\n\nBug Description:\n${description}${tagline}`,
+    const body =
+      `Bug report:\n\n` +
+      `Name: ${name}\n` +
+      `Email: ${email}` +
+      `${productLabel ? `\nProduct: ${productLabel}` : ''}` +
+      `${area ? `\nAffected Area: ${area}` : ''}\n\n` +
+      `Bug Description:\n${description}`;
+
+    const ticket = await prisma.ticket.create({
+      data: {
+        subject: `Bug Report from ${name}${subjectTag}`,
+        body,
+        fromEmail: email,
+        fromName: name,
+        source: 'MANUAL',
+        type: 'REPORT',
+        category: 'TECHNICAL_QUESTION',
+        ...(isKnownProduct ? { product: product as Product } : {}),
+      },
     });
+
+    scorePriority(ticket.subject, body, ticket.category)
+      .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))
+      .catch(() => {});
+
     res.json({ ok: true });
   } catch (err) {
-    console.error('report-bug email error:', err);
-    res.status(500).json({ error: 'Failed to send bug report' });
+    console.error('report-bug error:', err);
+    res.status(500).json({ error: 'Failed to submit bug report' });
   }
 });
 
@@ -76,18 +121,39 @@ router.post('/demo-inquiry', async (req: Request, res: Response) => {
   }
 
   try {
-    const notifyEmail = (process.env.NOTIFICATION_EMAIL || process.env.GMAIL_USER || '').trim();
-    const appTag = process.env.APP_NAME ? `\n\n— Sent from: ${process.env.APP_NAME}` : '';
-    await sendEmail({
-      to: notifyEmail,
-      toName: 'SahaYak AI',
-      subject: `New Demo Inquiry from ${name}${process.env.APP_NAME ? ` [${process.env.APP_NAME}]` : ''}`,
-      body: `You have a new demo inquiry:\n\nName: ${name}\nContact: ${contact || '—'}\nEmail: ${email}\nOrganization: ${org || '—'}\nInterested in: ${interest || '—'}${appTag}`,
+    // A demo inquiry is, by definition, a sales lead — so create it directly as a
+    // LEAD ticket (no reliance on AI classification, no email→poller round-trip that
+    // would otherwise land it in the General/Tickets section as a duplicate).
+    const product = interestToProduct(interest);
+    const body =
+      `New demo inquiry:\n\n` +
+      `Name: ${name}\n` +
+      `Contact: ${contact || '—'}\n` +
+      `Email: ${email}\n` +
+      `Organization: ${org || '—'}\n` +
+      `Interested in: ${interest || '—'}`;
+
+    const ticket = await prisma.ticket.create({
+      data: {
+        subject: `Demo Inquiry from ${name}${org ? ` (${org})` : ''}`,
+        body,
+        fromEmail: email,
+        fromName: name,
+        source: 'MANUAL',
+        type: 'LEAD',
+        ...(product ? { product } : {}),
+      },
     });
+
+    // Score the lead's priority in the background (don't block the response)
+    scorePriority(ticket.subject, body, ticket.category)
+      .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))
+      .catch(() => {});
+
     res.json({ ok: true });
   } catch (err) {
-    console.error('demo-inquiry email error:', err);
-    res.status(500).json({ error: 'Failed to send inquiry email' });
+    console.error('demo-inquiry error:', err);
+    res.status(500).json({ error: 'Failed to submit inquiry' });
   }
 });
 

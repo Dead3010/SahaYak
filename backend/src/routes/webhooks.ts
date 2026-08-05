@@ -1,5 +1,4 @@
 import { Router, Request, Response } from 'express';
-import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
 import { triggerAutoResolve } from '../controllers/ticketController';
@@ -117,7 +116,7 @@ router.post('/sentry', async (req: Request, res: Response) => {
       sentryUrl ? `Sentry Link: ${sentryUrl}` : null,
     ].filter((l) => l !== null).join('\n');
 
-    // AI analysis (fire and forget — don't block email)
+    // AI analysis — appended to the ticket body so it shows inside the Reports ticket
     let aiSection = '';
     try {
       const analysis = await analyzeBug(title, stepsText);
@@ -130,25 +129,16 @@ router.post('/sentry', async (req: Request, res: Response) => {
         `Suggested Fix: ${analysis.suggestedFix}`,
         `Confidence:    ${analysis.confidence}%`,
       ].join('\n');
-    } catch { /* AI optional — don't fail email */ }
+    } catch { /* AI optional — don't fail ticket creation */ }
 
-    const notifyEmail = (process.env.NOTIFICATION_EMAIL || process.env.GMAIL_USER || '').trim();
-
-    // Send email to Yash
-    if (notifyEmail) {
-      await sendEmail({
-        to: notifyEmail,
-        toName: 'Yash',
-        subject: `🐛 Bug Report — "${title}"`,
-        body: body + aiSection,
-      });
-    }
-
-    // Auto-create ticket in helpdesk — Sentry crashes are always bug reports
+    // Auto-create ticket in helpdesk — Sentry-detected crashes are always bug reports,
+    // so they go straight into the Reports section (type REPORT). No notification email
+    // is sent: that would bounce back through the Gmail poller as a duplicate ticket.
+    // The Reports ticket + notification bell is the alert.
     const ticket = await prisma.ticket.create({
       data: {
         subject: title,
-        body,
+        body: body + aiSection,
         fromEmail: userEmail,
         fromName: userName,
         source: 'EMAIL',
