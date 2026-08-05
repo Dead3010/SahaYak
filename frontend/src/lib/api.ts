@@ -34,9 +34,9 @@ export const api = {
       }>('GET', `/tickets${qs ? `?${qs}` : ''}`);
     },
     get: (id: string) => request<{ ticket: import('../types').Ticket }>('GET', `/tickets/${id}`),
-    create: (data: { subject: string; body: string; fromEmail: string; fromName: string; product?: string }) =>
+    create: (data: { subject: string; body: string; fromEmail: string; fromName: string; product?: string; type?: string }) =>
       request<{ ticket: import('../types').Ticket }>('POST', '/tickets', data),
-    update: (id: string, data: Partial<{ status: string; category: string; assignedToId: string | null; priority: string; product: string | null }>) =>
+    update: (id: string, data: Partial<{ status: string; category: string; assignedToId: string | null; priority: string; product: string | null; type: string }>) =>
       request<{ ticket: import('../types').Ticket }>('PATCH', `/tickets/${id}`, data),
     classify: (id: string) =>
       request<{ ticket: import('../types').Ticket; category: string }>('POST', `/tickets/${id}/classify`),

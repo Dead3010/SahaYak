@@ -47,6 +47,12 @@ enum TicketPriority {
   URGENT
 }
 
+enum TicketType {
+  LEAD
+  REPORT
+  GENERAL
+}
+
 model Team {
   id        String         @id @default(cuid())
   name      String
@@ -93,6 +99,7 @@ model Ticket {
   aiResolved     Boolean        @default(false)
   source         TicketSource   @default(MANUAL)
   priority       TicketPriority @default(MEDIUM)
+  type           TicketType     @default(GENERAL)
 
   fromPhone            String?
   product              Product?

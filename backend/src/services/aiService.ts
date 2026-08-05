@@ -1,5 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { TicketCategory, TicketPriority } from '@prisma/client';
+import { TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -61,6 +61,30 @@ Respond with ONLY the category name, nothing else.`
   if (text.includes('REFUND')) return 'REFUND_REQUEST';
   if (text.includes('TECHNICAL')) return 'TECHNICAL_QUESTION';
   return 'GENERAL_QUESTION';
+}
+
+export async function classifyIntent(
+  subject: string,
+  body: string
+): Promise<TicketType> {
+  const model = getClient().getGenerativeModel({ model: MODEL });
+  const result = await withRetry(() => model.generateContent(
+    `You are a triage system for an incoming email / WhatsApp message. Read it and classify the sender's intent into exactly one of: LEAD, REPORT, GENERAL.
+
+- LEAD: sales / business interest from a prospective customer — wants to buy, asks about pricing/plans/quote, requests a demo, product enquiry before purchase, partnership or business proposal.
+- REPORT: an existing user reporting a problem — bug, error, something not working, complaint, technical issue, account problem, or a refund/billing request.
+- GENERAL: greetings, general how-to questions, information requests, or anything that does not clearly fit LEAD or REPORT.
+
+Subject: ${subject}
+Body: ${body}
+
+Respond with ONLY one word: LEAD, REPORT, or GENERAL.`
+  ));
+
+  const text = safeText(result).toUpperCase();
+  if (text.includes('LEAD')) return 'LEAD';
+  if (text.includes('REPORT')) return 'REPORT';
+  return 'GENERAL';
 }
 
 export async function scorePriority(
@@ -245,53 +269,6 @@ Respond in this exact JSON format (no markdown, no code fences):
     likelyCause: 'Unknown trigger.',
     confidence: 0,
     suggestedFix: 'Review the error and steps manually.',
-  };
-}
-
-export interface ImageAnalysisResult {
-  subject: string;
-  body: string;
-  whatsappReply: string;
-}
-
-export async function analyzeWhatsAppImage(imageUrl: string, senderName: string, mimeType = 'image/jpeg'): Promise<ImageAnalysisResult> {
-  const response = await fetch(imageUrl);
-  if (!response.ok) throw new Error(`Failed to download image: ${response.status}`);
-  const buffer = await response.arrayBuffer();
-  const base64 = Buffer.from(buffer).toString('base64');
-
-  const model = getClient().getGenerativeModel({ model: MODEL });
-
-  const result = await withRetry(() =>
-    model.generateContent([
-      { inlineData: { mimeType, data: base64 } },
-      {
-        text: `You are a customer support agent. A user named "${senderName}" has sent this image to show their issue.
-
-Analyze the image and respond in this exact JSON format (no markdown, no code fences):
-{
-  "subject": "<short 1-line title describing the issue visible in image>",
-  "body": "## Issue from Image\\n\\nUser: ${senderName}\\n\\n**What is visible:** <describe what the image shows>\\n\\n**Probable Cause:** <what likely caused this issue>\\n\\n**Suggested Fix:** <step-by-step fix>",
-  "whatsappReply": "<friendly WhatsApp reply to the user in their language explaining what you see and the suggested fix, max 3-4 lines>"
-}`,
-      },
-    ])
-  );
-
-  let text = safeText(result);
-  text = text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
-
-  try {
-    const parsed = JSON.parse(text);
-    if (parsed.subject && parsed.body && parsed.whatsappReply) {
-      return parsed as ImageAnalysisResult;
-    }
-  } catch { /* fall through */ }
-
-  return {
-    subject: 'Image support request',
-    body: `## Issue from Image\n\nUser: ${senderName}\n\n(AI could not analyze the image automatically. Please review manually.)`,
-    whatsappReply: `Hi ${senderName}! We received your image and our team will review it shortly. 🙏`,
   };
 }
 

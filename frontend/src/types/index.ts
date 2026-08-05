@@ -3,6 +3,7 @@ export type TicketStatus = 'NEW' | 'PROCESSING' | 'OPEN' | 'RESOLVED' | 'CLOSED'
 export type TicketCategory = 'GENERAL_QUESTION' | 'TECHNICAL_QUESTION' | 'REFUND_REQUEST';
 export type TicketSource = 'EMAIL' | 'MANUAL' | 'WHATSAPP';
 export type TicketPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TicketType = 'LEAD' | 'REPORT' | 'GENERAL';
 export type Product = 'SAHAYAK' | 'SANGAM' | 'SANCHAY' | 'SUGAM' | 'SYNAPSE';
 
 export interface Team {
@@ -49,6 +50,7 @@ export interface Ticket {
   aiResolved: boolean;
   source: TicketSource;
   priority: TicketPriority;
+  type: TicketType;
   fromPhone: string | null;
   product: Product | null;
   detectedLanguage: string | null;
@@ -76,4 +78,6 @@ export interface DashboardStats {
   aiResolved: number;
   aiReplies: number;
   aiResolutionRate: number;
+  leads: number;
+  reports: number;
 }

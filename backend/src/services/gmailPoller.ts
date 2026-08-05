@@ -1,7 +1,7 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser, ParsedMail } from 'mailparser';
 import { prisma } from '../lib/prisma';
-import { classifyTicket, scorePriority, isGenuineSupportEmail } from './aiService';
+import { classifyTicket, scorePriority, isGenuineSupportEmail, classifyIntent } from './aiService';
 import { triggerAutoResolve } from '../controllers/ticketController';
 
 const POLL_INTERVAL_MS = 30_000;
@@ -84,6 +84,11 @@ async function fetchUnreadEmails() {
 
             // Mark as read best-effort — must not block auto-resolve
             client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
+
+            // Detect intent (Lead / Report / General) — routes the ticket to the right section
+            classifyIntent(subject, body)
+              .then((type) => prisma.ticket.update({ where: { id: ticket.id }, data: { type } }))
+              .catch(() => {});
 
             classifyTicket(subject, body)
               .then(async (category) => {

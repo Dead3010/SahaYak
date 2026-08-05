@@ -3,7 +3,7 @@ import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
 import { triggerAutoResolve } from '../controllers/ticketController';
-import { scorePriority, analyzeBug, classifyTicket, isSupportQuery, analyzeWhatsAppImage } from '../services/aiService';
+import { scorePriority, analyzeBug, classifyTicket, isSupportQuery, classifyIntent } from '../services/aiService';
 import { Product } from '@prisma/client';
 
 function detectProduct(name: string): Product | null {
@@ -144,7 +144,7 @@ router.post('/sentry', async (req: Request, res: Response) => {
       });
     }
 
-    // Auto-create ticket in helpdesk
+    // Auto-create ticket in helpdesk — Sentry crashes are always bug reports
     const ticket = await prisma.ticket.create({
       data: {
         subject: title,
@@ -153,6 +153,7 @@ router.post('/sentry', async (req: Request, res: Response) => {
         fromName: userName,
         source: 'EMAIL',
         category: 'TECHNICAL_QUESTION',
+        type: 'REPORT',
       },
     });
 
@@ -179,7 +180,7 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
     // Only handle incoming messages
     if (body?.typeWebhook !== 'incomingMessageReceived') return;
     const msgType: string = body?.messageData?.typeMessage || '';
-    if (msgType !== 'textMessage' && msgType !== 'imageMessage') return;
+    if (msgType !== 'textMessage') return;
 
     const chatId: string = body.senderData?.chatId || '';
     const senderPhone: string = body.senderData?.sender?.replace('@c.us', '') || '';
@@ -187,58 +188,6 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
     const text: string = body.messageData?.textMessageData?.textMessage || '';
 
     if (!chatId) return;
-
-    // ── Image message handler ──────────────────────────────────────────────────
-    if (msgType === 'imageMessage') {
-      const downloadUrl: string = body.messageData?.fileMessageData?.downloadUrl || '';
-      const mimeType: string = body.messageData?.fileMessageData?.mimeType || 'image/jpeg';
-      if (!downloadUrl) return;
-
-      const isGroup = chatId.endsWith('@g.us');
-      const replyTarget = chatId.replace('@g.us', '').replace('@c.us', '');
-      const displayName = isGroup ? `${senderName} (Group)` : senderName;
-
-      // Images always create a new ticket — user is explicitly showing their problem
-
-      try {
-        const analysis = await analyzeWhatsAppImage(downloadUrl, senderName, mimeType);
-
-        let groupProduct: Product | null = null;
-        if (isGroup) {
-          const groupName = await getContactName(replyTarget).catch(() => null);
-          if (groupName) groupProduct = detectProduct(groupName);
-        }
-
-        const ticket = await prisma.ticket.create({
-          data: {
-            subject: analysis.subject,
-            body: analysis.body,
-            fromEmail: `${senderPhone}@whatsapp`,
-            fromName: displayName,
-            fromPhone: replyTarget,
-            source: 'WHATSAPP',
-            ...(groupProduct ? { product: groupProduct } : {}),
-          },
-        });
-
-        console.log(`[WhatsApp] Image ticket from ${senderName} (${senderPhone}): ${ticket.id}`);
-
-        sendWhatsAppMessage(replyTarget, analysis.whatsappReply).catch(() => {});
-
-        // Classify + prioritize only — no autoResolve since AI already replied via image analysis
-        classifyTicket(ticket.subject, ticket.body)
-          .then(async (category) => {
-            await prisma.ticket.update({ where: { id: ticket.id }, data: { category, aiClassified: true } });
-            scorePriority(ticket.subject, ticket.body, category)
-              .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))
-              .catch(() => {});
-          })
-          .catch(() => {});
-      } catch (err) {
-        console.error('[WhatsApp] Image analysis error:', err instanceof Error ? err.message : err);
-      }
-      return;
-    }
 
     if (!text) return;
 
@@ -305,6 +254,11 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
     });
 
     console.log(`[WhatsApp] New ticket from ${senderName} (${senderPhone}): ${ticket.id}`);
+
+    // Detect intent (Lead / Report / General) — routes the ticket to the right section
+    classifyIntent(ticket.subject, ticket.body)
+      .then((type) => prisma.ticket.update({ where: { id: ticket.id }, data: { type } }))
+      .catch(() => {});
 
     classifyTicket(ticket.subject, ticket.body)
       .then(async (category) => {

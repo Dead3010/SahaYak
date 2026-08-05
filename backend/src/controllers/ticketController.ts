@@ -1,7 +1,7 @@
 import { Response } from 'express';
-import { TicketStatus, TicketCategory, TicketPriority } from '@prisma/client';
+import { TicketStatus, TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
-import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, parseGeminiError } from '../services/aiService';
+import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, classifyIntent, parseGeminiError } from '../services/aiService';
 import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getChatHistory, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
@@ -80,6 +80,7 @@ export const listTickets = async (req: AuthRequest, res: Response) => {
     status,
     category,
     priority,
+    type,
     search,
     sortBy = 'createdAt',
     sortOrder = 'desc',
@@ -92,6 +93,7 @@ export const listTickets = async (req: AuthRequest, res: Response) => {
   if (status) where.status = status as TicketStatus;
   if (category) where.category = category as TicketCategory;
   if (priority) where.priority = priority as TicketPriority;
+  if (type) where.type = type as TicketType;
   if (assignedToId) where.assignedToId = assignedToId;
   if (search) {
     where.OR = [
@@ -164,15 +166,22 @@ export const getTicket = async (req: AuthRequest, res: Response) => {
 };
 
 export const createTicket = async (req: AuthRequest, res: Response) => {
-  const { subject, body, fromEmail, fromName, product } = req.body;
+  const { subject, body, fromEmail, fromName, product, type } = req.body;
   if (!subject || !body || !fromEmail || !fromName) {
     res.status(400).json({ error: 'subject, body, fromEmail, and fromName are required' });
     return;
   }
 
   const ticket = await prisma.ticket.create({
-    data: { subject, body, fromEmail, fromName, source: 'MANUAL', ...(product ? { product } : {}) },
+    data: { subject, body, fromEmail, fromName, source: 'MANUAL', ...(product ? { product } : {}), ...(type ? { type: type as TicketType } : {}) },
   });
+
+  // If the caller didn't force a type, let AI detect the intent (Lead / Report / General)
+  if (!type) {
+    classifyIntent(subject, body)
+      .then((t) => prisma.ticket.update({ where: { id: ticket.id }, data: { type: t } }))
+      .catch(() => {});
+  }
 
   triggerAutoResolve(ticket.id).catch(() => {});
 
@@ -196,11 +205,12 @@ export const createTicket = async (req: AuthRequest, res: Response) => {
 };
 
 export const updateTicket = async (req: AuthRequest, res: Response) => {
-  const { status, category, assignedToId, priority, product } = req.body;
+  const { status, category, assignedToId, priority, product, type } = req.body;
   const data: Record<string, unknown> = {};
   if (status) data.status = status;
   if (category) data.category = category;
   if (priority) data.priority = priority as TicketPriority;
+  if (type) data.type = type as TicketType;
   if (assignedToId !== undefined) data.assignedToId = assignedToId || null;
   if (product !== undefined) data.product = product || null;
 
@@ -422,7 +432,7 @@ export const getWhatsAppChatHandler = async (req: AuthRequest, res: Response) =>
 };
 
 export const getDashboardStats = async (_req: AuthRequest, res: Response) => {
-  const [total, newCount, processing, open, resolved, closed, byCategory, aiResolved, aiReplies] = await Promise.all([
+  const [total, newCount, processing, open, resolved, closed, byCategory, aiResolved, aiReplies, leads, reports] = await Promise.all([
     prisma.ticket.count(),
     prisma.ticket.count({ where: { status: 'NEW' } }),
     prisma.ticket.count({ where: { status: 'PROCESSING' } }),
@@ -432,6 +442,8 @@ export const getDashboardStats = async (_req: AuthRequest, res: Response) => {
     prisma.ticket.groupBy({ by: ['category'], _count: { id: true } }),
     prisma.ticket.count({ where: { aiResolved: true } }),
     prisma.reply.count({ where: { isAI: true, isInternal: false } }),
+    prisma.ticket.count({ where: { type: 'LEAD' } }),
+    prisma.ticket.count({ where: { type: 'REPORT' } }),
   ]);
 
   const recent = await prisma.ticket.findMany({
@@ -443,5 +455,5 @@ export const getDashboardStats = async (_req: AuthRequest, res: Response) => {
   const resolvedTotal = resolved + closed;
   const aiResolutionRate = resolvedTotal > 0 ? Math.round((aiResolved / resolvedTotal) * 100) : 0;
 
-  res.json({ total, new: newCount, processing, open, resolved, closed, byCategory, recent, aiResolved, aiReplies, aiResolutionRate });
+  res.json({ total, new: newCount, processing, open, resolved, closed, byCategory, recent, aiResolved, aiReplies, aiResolutionRate, leads, reports });
 };

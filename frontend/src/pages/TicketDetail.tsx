@@ -3,8 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Sparkles, FileText, MessageSquarePlus, Bot, Mail, Trash2, Pencil, SlidersHorizontal, X, Lock, Mic, MicOff, MessageCircle, RefreshCw, Send, Paperclip } from 'lucide-react';
 import { api } from '../lib/api';
-import { StatusBadge, CategoryBadge, PriorityBadge, ProductBadge } from '../components/StatusBadge';
-import { TICKET_STATUSES, TICKET_CATEGORIES, formatStatus, formatCategory } from '../lib/constants';
+import { StatusBadge, CategoryBadge, PriorityBadge, ProductBadge, TypeBadge } from '../components/StatusBadge';
+import { TICKET_STATUSES, TICKET_CATEGORIES, TICKET_TYPES, formatStatus, formatCategory, formatType } from '../lib/constants';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -21,7 +21,7 @@ export default function TicketDetail() {
   const [commentBody, setCommentBody] = useState('');
   const [commentError, setCommentError] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [updateForm, setUpdateForm] = useState({ status: '', category: '', assignedToId: '', priority: '', product: '' });
+  const [updateForm, setUpdateForm] = useState({ status: '', category: '', assignedToId: '', priority: '', product: '', type: '' });
   const [showUpdate, setShowUpdate] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
 
@@ -58,7 +58,7 @@ export default function TicketDetail() {
 
   useEffect(() => {
     if (ticket) {
-      setUpdateForm({ status: ticket.status, category: ticket.category, assignedToId: ticket.assignedTo?.id ?? '', priority: ticket.priority, product: ticket.product ?? '' });
+      setUpdateForm({ status: ticket.status, category: ticket.category, assignedToId: ticket.assignedTo?.id ?? '', priority: ticket.priority, product: ticket.product ?? '', type: ticket.type });
     }
   }, [ticket]);
 
@@ -138,7 +138,7 @@ export default function TicketDetail() {
   const invalidate = () => qc.invalidateQueries({ queryKey: ['ticket', id] });
 
   const updateMutation = useMutation({
-    mutationFn: (patch: Partial<{ status: string; category: string; assignedToId: string | null; priority: string; product: string | null }>) =>
+    mutationFn: (patch: Partial<{ status: string; category: string; assignedToId: string | null; priority: string; product: string | null; type: string }>) =>
       api.tickets.update(id!, patch),
     onSuccess: () => { invalidate(); setShowUpdate(false); },
   });
@@ -301,6 +301,7 @@ export default function TicketDetail() {
                     🌐 {ticket.detectedLanguageName}
                   </Badge>
                 )}
+                {ticket.type && <TypeBadge type={ticket.type} />}
                 {ticket.product && <ProductBadge product={ticket.product} />}
                 <PriorityBadge priority={ticket.priority} />
                 <CategoryBadge category={ticket.category} />
@@ -687,6 +688,15 @@ export default function TicketDetail() {
                   </Select>
                 </div>
                 <div>
+                  <p className="text-xs font-semibold text-slate-500 mb-1">Section</p>
+                  <Select value={updateForm.type} onValueChange={(v) => setUpdateForm((f) => ({ ...f, type: v }))}>
+                    <SelectTrigger className="h-9 text-sm w-full bg-white rounded-lg"><SelectValue /></SelectTrigger>
+                    <SelectContent className="rounded-xl">
+                      {TICKET_TYPES.map((t) => <SelectItem key={t} value={t}>{formatType(t)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
                   <p className="text-xs font-semibold text-slate-500 mb-1">Category</p>
                   <Select value={updateForm.category} onValueChange={(v) => setUpdateForm((f) => ({ ...f, category: v }))}>
                     <SelectTrigger className="h-9 text-sm w-full bg-white rounded-lg"><SelectValue /></SelectTrigger>
@@ -740,6 +750,7 @@ export default function TicketDetail() {
                   onClick={() => updateMutation.mutate({
                     status: updateForm.status,
                     category: updateForm.category,
+                    type: updateForm.type,
                     priority: updateForm.priority,
                     assignedToId: updateForm.assignedToId || null,
                     product: updateForm.product || null,

@@ -4,8 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Search, SlidersHorizontal, Inbox, Plus, CalendarDays, Bot, UserCircle, BarChart3, Clock, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
 import { Ticket } from '../types';
-import { StatusBadge, CategoryBadge, PriorityBadge, ProductBadge } from '../components/StatusBadge';
+import { StatusBadge, CategoryBadge, PriorityBadge, ProductBadge, TypeBadge } from '../components/StatusBadge';
 import { TICKET_CATEGORIES, formatCategory } from '../lib/constants';
+import type { TicketType } from '../types';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -30,7 +31,13 @@ const PRODUCTS = [
 
 const EMPTY_FORM = { subject: '', body: '', fromName: '', fromEmail: '', product: '' };
 
-export default function Tickets() {
+interface TicketsProps {
+  typeFilter?: TicketType;
+  title?: string;
+  noun?: string;
+}
+
+export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets' }: TicketsProps = {}) {
   const [searchParams] = useSearchParams();
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState(() => searchParams.get('status') || '');
@@ -78,7 +85,7 @@ export default function Tickets() {
   const clearDates = () => { setActivePreset(''); setDateFrom(''); setDateTo(''); resetPage(); };
 
   const createMutation = useMutation({
-    mutationFn: () => api.tickets.create({ ...form, ...(form.product ? { product: form.product } : {}) }),
+    mutationFn: () => api.tickets.create({ ...form, ...(form.product ? { product: form.product } : {}), ...(typeFilter ? { type: typeFilter } : {}) }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tickets'] }); setDialogOpen(false); setForm(EMPTY_FORM); setFormError(''); },
     onError: (err: Error) => setFormError(err.message),
   });
@@ -98,6 +105,7 @@ export default function Tickets() {
   };
 
   const params: Record<string, string> = { page: String(page), sortBy: 'createdAt', sortOrder: 'desc' };
+  if (typeFilter) params.type = typeFilter;
   if (status) params.status = status;
   if (category) params.category = category;
   if (search) params.search = search;
@@ -137,12 +145,12 @@ export default function Tickets() {
       {/* Header */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="shrink-0">
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Tickets</h1>
-          <p className="text-sm text-slate-500 mt-1">{total} total tickets</p>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{title}</h1>
+          <p className="text-sm text-slate-500 mt-1">{total} total {noun}</p>
         </div>
 
-        {/* Stat cards */}
-        {stats && (
+        {/* Stat cards — global status counts only make sense on the All-tickets view */}
+        {stats && !typeFilter && (
           <div className="flex items-center gap-3 flex-1 justify-center flex-wrap">
             {statConfig.map(({ label, key, statusFilter, icon: Icon, iconColor, numColor, cardBorder, cardBg }) => (
               <button
@@ -181,7 +189,7 @@ export default function Tickets() {
             className="rounded-full font-semibold px-5 shadow-sm shadow-blue-200 hover:shadow-md transition-all duration-150"
           >
             <Plus className="w-4 h-4 mr-1.5" />
-            New Ticket
+            New {title.replace(/s$/, '')}
           </Button>
         </div>
       </div>
@@ -190,7 +198,7 @@ export default function Tickets() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-slate-900 font-bold">Create New Ticket</DialogTitle>
+            <DialogTitle className="text-slate-900 font-bold">Create New {title.replace(/s$/, '')}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4 mt-2">
             <div className="space-y-1.5">
@@ -359,8 +367,8 @@ export default function Tickets() {
           <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mb-4">
             <Inbox className="w-7 h-7 text-blue-400" />
           </div>
-          <p className="text-base font-bold text-slate-700">No tickets found</p>
-          <p className="text-sm text-slate-400 mt-1">Try adjusting your filters or create a new ticket</p>
+          <p className="text-base font-bold text-slate-700">No {noun} found</p>
+          <p className="text-sm text-slate-400 mt-1">Try adjusting your filters or create a new {title.replace(/s$/, '').toLowerCase()}</p>
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-x-auto">
@@ -394,6 +402,7 @@ export default function Tickets() {
                       <span className="text-sm font-semibold text-slate-800 group-hover:text-blue-600 transition-colors duration-150">
                         {ticket.subject}
                       </span>
+                      {!typeFilter && ticket.type && <TypeBadge type={ticket.type} />}
                       {ticket.product && <ProductBadge product={ticket.product} />}
                     </div>
                     <div className="flex items-center gap-2 mt-0.5">
@@ -513,7 +522,7 @@ export default function Tickets() {
             </button>
           </div>
           <p className="text-xs text-slate-400">
-            Showing {Math.min((page - 1) * 20 + 1, total)}–{Math.min(page * 20, total)} of {total} tickets
+            Showing {Math.min((page - 1) * 20 + 1, total)}–{Math.min(page * 20, total)} of {total} {noun}
           </p>
         </div>
       )}

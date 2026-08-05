@@ -6,6 +6,8 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Tickets from './pages/Tickets';
+import Leads from './pages/Leads';
+import Reports from './pages/Reports';
 import TicketDetail from './pages/TicketDetail';
 import Users from './pages/Users';
 import Teams from './pages/Teams';
@@ -53,6 +55,8 @@ export default function App() {
           >
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/tickets" element={<Tickets />} />
+            <Route path="/leads" element={<Leads />} />
+            <Route path="/reports" element={<Reports />} />
             <Route path="/tickets/:id" element={<TicketDetail />} />
             <Route
               path="/users"

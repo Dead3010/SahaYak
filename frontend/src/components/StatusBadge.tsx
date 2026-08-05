@@ -1,4 +1,4 @@
-import { TicketStatus, TicketCategory, TicketPriority, Product } from '../types';
+import { TicketStatus, TicketCategory, TicketPriority, TicketType, Product } from '../types';
 import { formatStatus } from '@/lib/constants';
 
 export function StatusBadge({ status }: { status: TicketStatus }) {
@@ -65,6 +65,23 @@ export function CategoryBadge({ category }: { category: TicketCategory }) {
   return (
     <span className="text-sm font-semibold" style={{ color: colors[category] }}>
       {labels[category]}
+    </span>
+  );
+}
+
+export function TypeBadge({ type }: { type: TicketType }) {
+  const meta: Record<TicketType, { label: string; bg: string; text: string; border: string }> = {
+    LEAD:    { label: '💼 Lead',    bg: '#f0fdf4', text: '#166534', border: '#bbf7d0' },
+    REPORT:  { label: '🐛 Report',  bg: '#fff1f2', text: '#9f1239', border: '#fecdd3' },
+    GENERAL: { label: '💬 General', bg: '#f8fafc', text: '#475569', border: '#e2e8f0' },
+  };
+  const m = meta[type];
+  return (
+    <span
+      className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
+      style={{ backgroundColor: m.bg, color: m.text, borderColor: m.border }}
+    >
+      {m.label}
     </span>
   );
 }

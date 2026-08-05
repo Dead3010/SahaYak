@@ -22,6 +22,8 @@ const SUPPORT_CONTACT = {
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', initials: 'Da', color: '#1e3a8a', bg: '#dbeafe', end: true },
   { to: '/tickets',   label: 'Tickets',   initials: 'Ti', color: '#0f766e', bg: '#ccfbf1', end: false },
+  { to: '/leads',     label: 'Leads',     initials: 'Le', color: '#166534', bg: '#dcfce7', end: false },
+  { to: '/reports',   label: 'Reports',   initials: 'Re', color: '#9f1239', bg: '#ffe4e6', end: false },
 ];
 
 const adminNavItems = [
