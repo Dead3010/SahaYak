@@ -171,24 +171,49 @@ export type AutoResolveResult =
   | { status: 'escalate'; reason: string }
   | { status: 'unresolved' };
 
+// Lightweight retrieval: pull only the few most relevant KB Q&A entries for a query.
+// Small local models are far more accurate with a short, focused context than with
+// the entire knowledge base dumped in.
+const KB_STOP = new Set([
+  'the', 'a', 'an', 'to', 'how', 'do', 'i', 'my', 'is', 'it', 'and', 'or', 'for', 'of',
+  'in', 'on', 'can', 'you', 'your', 'me', 'with', 'get', 'not', 'am', 'are', 'this', 'that', 'if',
+]);
+
+function retrieveKB(query: string, kb: string, topK = 4): string {
+  const parts = kb.split(/\n(?=###\s)/g).map((s) => s.trim()).filter(Boolean);
+  const qWords = new Set(
+    (query.toLowerCase().match(/[a-z]+/g) || []).filter((w) => w.length > 2 && !KB_STOP.has(w))
+  );
+  const scored = parts.map((p) => {
+    const pw = p.toLowerCase().match(/[a-z]+/g) || [];
+    let score = 0;
+    for (const w of pw) if (qWords.has(w)) score++;
+    return { p, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.filter((s) => s.score > 0).slice(0, topK).map((s) => s.p);
+  return (top.length ? top : parts.slice(0, topK)).join('\n\n');
+}
+
 export async function autoResolveFromKB(subject: string, body: string): Promise<AutoResolveResult> {
   const kbPath = join(__dirname, 'knowledge-base (2).md');
   const knowledgeBase = readFileSync(kbPath, 'utf-8');
+  const relevant = retrieveKB(`${subject} ${body}`, knowledgeBase, 4);
 
   const text = stripFences(await ollamaGenerate(
-    `You are a support agent. Using ONLY the knowledge base below, decide how to handle this ticket.
+    `You are a support agent. Using ONLY the knowledge base entries below, answer the customer.
 
-KNOWLEDGE BASE:
-${knowledgeBase}
+KNOWLEDGE BASE (most relevant entries):
+${relevant}
 
 TICKET SUBJECT: ${subject}
 TICKET BODY: ${body}
 
 Rules:
 - Detect the language of the ticket and respond in the same language.
-- If the ticket matches an escalation rule (legal threats, refund outside 30 days, chargeback dispute, account security), respond with ESCALATE and a short reason.
-- If the knowledge base clearly answers the question, respond with RESOLVE and write a helpful, professional reply to the customer in the same language as the ticket.
-- If the knowledge base does not contain a relevant answer, respond with UNRESOLVED.
+- If a relevant entry answers the ticket, respond RESOLVE with a warm, helpful, professional reply based on it. Write the reply in plain text only (no HTML tags, no markdown).
+- Respond ESCALATE only for legal threats, refunds outside 30 days, chargeback disputes, or account-security issues.
+- Respond UNRESOLVED only if nothing in the entries relates to the ticket.
 
 Respond in this exact JSON format (no markdown, no code fences):
 {"decision":"RESOLVE","reply":"<reply text here>"}
