@@ -63,9 +63,18 @@ export function parseAIError(err: unknown): string {
 }
 
 // ── Intent: Lead / Report / General ─────────────────────────────────────────
+// Clear sales / pre-sales signals. Small models often mislabel a short pricing
+// question as GENERAL, so if the text obviously shows buying interest we treat it
+// as a LEAD — but never override a REPORT (a bug/complaint that happens to mention
+// "plan" or "cost" is still a report).
+const LEAD_KEYWORDS =
+  /\b(pric(?:e|ing)|quote|quotation|demo|trial|purchase|\bbuy\b|how\s+much|\bcost\b|\bplans?\b|subscri(?:be|ption)|pre-?sales|get\s+started|sign\s+up|interested\s+in|enquir|inquir)\b/i;
+
 // Primary path: your OWN local classifier (no API key, no rate limit).
 // Falls back to the local LLM if that service is down, then to GENERAL.
 export async function classifyIntent(subject: string, body: string): Promise<TicketType> {
+  let result: TicketType | null = null;
+
   try {
     const res = await fetch(`${CLASSIFIER_URL}/classify`, {
       method: 'POST',
@@ -76,17 +85,25 @@ export async function classifyIntent(subject: string, body: string): Promise<Tic
     if (res.ok) {
       const data = (await res.json()) as { intent?: string };
       const t = (data.intent || '').toUpperCase();
-      if (t === 'LEAD' || t === 'REPORT' || t === 'GENERAL') return t as TicketType;
+      if (t === 'LEAD' || t === 'REPORT' || t === 'GENERAL') result = t as TicketType;
     }
   } catch {
     // local classifier unavailable — fall through to the LLM
   }
 
-  try {
-    return await classifyIntentLLM(subject, body);
-  } catch {
-    return 'GENERAL';
+  if (!result) {
+    try {
+      result = await classifyIntentLLM(subject, body);
+    } catch {
+      result = 'GENERAL';
+    }
   }
+
+  // Deterministic safety net: an obvious sales/pricing enquiry is a LEAD even if the
+  // model labelled it GENERAL (e.g. "what is your yearly plan").
+  if (result === 'GENERAL' && LEAD_KEYWORDS.test(`${subject} ${body}`)) result = 'LEAD';
+
+  return result;
 }
 
 async function classifyIntentLLM(subject: string, body: string): Promise<TicketType> {
