@@ -322,9 +322,19 @@ Respond in this exact JSON format (no markdown, no code fences):
 }
 
 // ── Spam / genuineness filters ───────────────────────────────────────────────
+// Strong support signals — if any of these appear, it's a genuine request and we
+// always create a ticket (deterministic, no reliance on the model missing it when
+// the request is wrapped in casual small-talk).
+const SUPPORT_KEYWORDS =
+  /\b(password|log\s?-?in|sign\s?-?in|log\s?out|account|reset|unlock|locked|otp|verif|refund|billing|invoice|payment|charged|subscription|renew|cancel|error|bug|crash|glitch|not\s+working|doesn'?t\s+work|can'?t|cannot|unable|broken|failed|failure|not\s+able|issue|problem|help\s+with|support|complaint|feature\s+request)\b/i;
+
 export async function isGenuineSupportEmail(subject: string, body: string, fromEmail: string): Promise<boolean> {
+  const combined = `${subject} ${body}`;
+  // Fast path: any clear support signal → always create a ticket
+  if (SUPPORT_KEYWORDS.test(combined)) return true;
+
   const text = await ollamaGenerate(
-    `You are a support inbox filter. Decide if this email is a genuine support request that deserves a ticket.
+    `You are a support inbox filter. Decide if this email contains a genuine customer support request that deserves a ticket.
 
 From: ${fromEmail}
 Subject: ${subject}
@@ -332,35 +342,25 @@ Body (first 500 chars): ${body.slice(0, 500)}
 
 Answer only YES or NO.
 
-Create a ticket (YES) for:
-- Genuine questions about a product or service
-- Bug reports or technical issues
-- Refund or billing inquiries
-- Account problems
-- Feature requests or complaints
-- App-related inquiries
+Answer YES if the email contains ANY genuine support need — a question, problem, or request about an account, login, password, product, billing, refund, bug, or feature — EVEN IF it is mixed with casual greetings or small talk.
 
-Skip (NO) for:
-- Newsletters, marketing, or promotional emails
-- Automated notifications (order confirmations, shipping updates, receipts)
-- Spam or phishing
-- Out-of-office auto-replies
-- Social media digests or subscription digests
-- Emails where the sender is a no-reply address`,
+Answer NO only if the email has NO support request at all, i.e. it is purely: casual chit-chat, newsletters, marketing/promotions, automated notifications, receipts, spam, phishing, or out-of-office replies.`,
     { temperature: 0 }
   );
   return text.toUpperCase().startsWith('YES');
 }
 
 export async function isSupportQuery(message: string): Promise<boolean> {
+  // Fast path: any clear support signal → treat as a genuine query
+  if (SUPPORT_KEYWORDS.test(message)) return true;
+
   const text = await ollamaGenerate(
-    `Is this message a genuine customer support query? Answer only YES or NO.
+    `Does this message contain a genuine customer support request? Answer only YES or NO.
 
 Message: "${message}"
 
-Rules:
-- YES: questions about products, billing, refunds, account issues, technical problems, feature requests, complaints
-- NO: casual greetings, random chit-chat, personal conversations, emojis only, gibberish, test messages`,
+Answer YES if it asks about or reports a problem with an account, login, password, product, billing, refund, bug, or feature — even if mixed with greetings or small talk.
+Answer NO only if it is purely casual greetings, random chit-chat, personal conversation, emojis only, gibberish, or a test message with no support request.`,
     { temperature: 0 }
   );
   return text.toUpperCase().includes('YES');
