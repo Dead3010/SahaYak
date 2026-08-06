@@ -196,10 +196,29 @@ function retrieveKB(query: string, kb: string, topK = 4): string {
   return (top.length ? top : parts.slice(0, topK)).join('\n\n');
 }
 
-export async function autoResolveFromKB(subject: string, body: string): Promise<AutoResolveResult> {
+export async function autoResolveFromKB(
+  subject: string,
+  body: string,
+  priorConversation?: string
+): Promise<AutoResolveResult> {
   const kbPath = join(__dirname, 'knowledge-base (2).md');
   const knowledgeBase = readFileSync(kbPath, 'utf-8');
-  const relevant = retrieveKB(`${subject} ${body}`, knowledgeBase, 4);
+  const relevant = retrieveKB(`${subject} ${body} ${priorConversation || ''}`, knowledgeBase, 4);
+
+  // When this is a follow-up (the customer already got one reply and came back),
+  // the earlier suggestion clearly didn't work — so we must NOT repeat it. Either
+  // give a genuinely different KB-based fix, or escalate to a human agent.
+  const followUpBlock = priorConversation
+    ? `
+
+CONVERSATION SO FAR (oldest first):
+${priorConversation}
+
+IMPORTANT — this is a FOLLOW-UP. The customer has already received the advice above and it did NOT solve their problem.
+- Do NOT repeat any suggestion already given in the conversation.
+- Only respond RESOLVE if the knowledge base has a CLEARLY DIFFERENT, more specific fix that has not been tried yet.
+- Otherwise respond ESCALATE (reason: "AI's first suggestion did not resolve the issue") so a human agent can take over.`
+    : '';
 
   const text = stripFences(await ollamaGenerate(
     `You are a support agent. Using ONLY the knowledge base entries below, answer the customer.
@@ -208,12 +227,12 @@ KNOWLEDGE BASE (most relevant entries):
 ${relevant}
 
 TICKET SUBJECT: ${subject}
-TICKET BODY: ${body}
+TICKET BODY: ${body}${followUpBlock}
 
 Rules:
 - Detect the language of the ticket and respond in the same language.
 - If a relevant entry answers the ticket, respond RESOLVE with a warm, helpful, professional reply based on it. Write the reply in plain text only (no HTML tags, no markdown).
-- Respond ESCALATE only for legal threats, refunds outside 30 days, chargeback disputes, or account-security issues.
+- Respond ESCALATE only for legal threats, refunds outside 30 days, chargeback disputes, account-security issues${priorConversation ? ', or when your earlier suggestion has already failed' : ''}.
 - Respond UNRESOLVED only if nothing in the entries relates to the ticket.
 
 Respond in this exact JSON format (no markdown, no code fences):

@@ -6,6 +6,55 @@ import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getChatHistory, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
 
+// Route a ticket to the right human team/agent. Used when the AI can't (or shouldn't)
+// resolve — first attempt AND follow-up escalations both funnel through here.
+async function assignTicketToHuman(ticketId: string, escalationReason?: string) {
+  // Re-fetch to get category set by classifier (may have run concurrently)
+  const fresh = await prisma.ticket.findUnique({ where: { id: ticketId } });
+  if (!fresh) return;
+  const category = fresh.category ?? 'GENERAL_QUESTION';
+
+  // Leave an internal note explaining why the AI handed this to a human.
+  if (escalationReason) {
+    await prisma.reply.create({
+      data: { body: `⚠️ Escalated to a human agent: ${escalationReason}`, isAI: true, isInternal: true, ticketId },
+    }).catch(() => {});
+  }
+
+  let team = await prisma.team.findFirst({
+    where: { category, ...(fresh.product ? { product: fresh.product } : {}) },
+    include: { members: { where: { role: 'AGENT' } } },
+  });
+
+  // Fallback: any team for this category regardless of product
+  if (!team || team.members.length === 0) {
+    team = await prisma.team.findFirst({
+      where: { category },
+      include: { members: { where: { role: 'AGENT' } } },
+    });
+  }
+
+  if (team && team.members.length > 0) {
+    const agent = team.members[Math.floor(Math.random() * team.members.length)];
+    console.log(`[AutoResolve] assigning ticket=${ticketId} to team="${team.name}" agent="${agent.name}"`);
+    await prisma.ticket.update({
+      where: { id: ticketId },
+      data: { status: 'OPEN', assignedToId: agent.id, teamId: team.id },
+    });
+    const agentWithPhone = await prisma.user.findUnique({ where: { id: agent.id }, select: { phone: true } });
+    if (agentWithPhone?.phone) {
+      const appUrl = process.env.FRONTEND_URL || 'https://sahayak-production-683a.up.railway.app';
+      sendWhatsAppMessage(
+        agentWithPhone.phone,
+        `🎫 New Ticket Assigned to You\n\nSubject: "${fresh.subject}"\nCategory: ${fresh.category.replace(/_/g, ' ')}\n\nPlease check it out ASAP!\n👉 ${appUrl}/tickets/${ticketId}`
+      ).catch(() => {});
+    }
+  } else {
+    console.log(`[AutoResolve] no team/agents found for category=${category}, leaving unassigned`);
+    await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'OPEN' } });
+  }
+}
+
 export async function triggerAutoResolve(ticketId: string) {
   try {
     console.log(`[AutoResolve] START ticket=${ticketId}`);
@@ -26,51 +75,84 @@ export async function triggerAutoResolve(ticketId: string) {
           .then(() => console.log(`[AutoResolve] WhatsApp sent to ${ticket.fromPhone}`))
           .catch((e) => console.error(`[AutoResolve] WhatsApp FAILED: ${e.message}`));
       } else {
-        sendEmail({ to: ticket.fromEmail, toName: ticket.fromName, subject: ticket.subject, body: result.reply })
+        sendEmail({ to: ticket.fromEmail, toName: ticket.fromName, subject: ticket.subject, body: result.reply, replyToTicketId: ticketId })
           .then(() => console.log(`[AutoResolve] email sent to ${ticket.fromEmail}`))
           .catch((e) => console.error(`[AutoResolve] email FAILED: ${e.message}`));
       }
     } else {
-      // Re-fetch to get category set by classifier (may have run concurrently)
-      const fresh = await prisma.ticket.findUnique({ where: { id: ticketId } });
-      const category = fresh?.category ?? 'GENERAL_QUESTION';
-
-      let team = await prisma.team.findFirst({
-        where: { category, ...(fresh?.product ? { product: fresh.product } : {}) },
-        include: { members: { where: { role: 'AGENT' } } },
-      });
-
-      // Fallback: any team for this category regardless of product
-      if (!team || team.members.length === 0) {
-        team = await prisma.team.findFirst({
-          where: { category },
-          include: { members: { where: { role: 'AGENT' } } },
-        });
-      }
-
-      if (team && team.members.length > 0) {
-        const agent = team.members[Math.floor(Math.random() * team.members.length)];
-        console.log(`[AutoResolve] assigning ticket=${ticketId} to team="${team.name}" agent="${agent.name}"`);
-        await prisma.ticket.update({
-          where: { id: ticketId },
-          data: { status: 'OPEN', assignedToId: agent.id, teamId: team.id },
-        });
-        const agentWithPhone = await prisma.user.findUnique({ where: { id: agent.id }, select: { phone: true } });
-        if (agentWithPhone?.phone) {
-          const appUrl = process.env.FRONTEND_URL || 'https://sahayak-production-683a.up.railway.app';
-          sendWhatsAppMessage(
-            agentWithPhone.phone,
-            `🎫 New Ticket Assigned to You\n\nSubject: "${ticket.subject}"\nCategory: ${ticket.category.replace(/_/g, ' ')}\n\nPlease check it out ASAP!\n👉 ${appUrl}/tickets/${ticketId}`
-          ).catch(() => {});
-        }
-      } else {
-        console.log(`[AutoResolve] no team/agents found for category=${category}, leaving unassigned`);
-        await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'OPEN' } });
-      }
+      await assignTicketToHuman(ticketId);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[AutoResolve] ERROR for ticket ${ticketId}: ${msg}`);
+    await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'OPEN' } }).catch(() => {});
+  }
+}
+
+// A customer replied to an existing ticket (detected via email threading headers).
+// We do NOT create a new ticket — we record their message on the original ticket and,
+// per the "AI first, then human" policy, let the AI try ONCE more with full conversation
+// context. If it still can't help (or the ticket is already with a human), a human takes over.
+export async function handleEmailFollowUp(ticketId: string, customerMessage: string) {
+  try {
+    console.log(`[FollowUp] START ticket=${ticketId}`);
+    const ticket = await prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: { replies: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!ticket) { console.log(`[FollowUp] ticket not found`); return; }
+
+    // Record the customer's incoming reply on the ticket (isAI:false + no author = from customer)
+    await prisma.reply.create({
+      data: { body: customerMessage, isAI: false, isInternal: false, sentViaEmail: false, ticketId },
+    });
+    await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'PROCESSING' } });
+
+    // Already with a human agent → keep it there. Just re-open and ping the agent.
+    if (ticket.assignedToId && !ticket.aiResolved) {
+      await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'OPEN' } });
+      const agent = await prisma.user.findUnique({ where: { id: ticket.assignedToId }, select: { phone: true } });
+      if (agent?.phone) {
+        const appUrl = process.env.FRONTEND_URL || 'https://sahayak-production-683a.up.railway.app';
+        sendWhatsAppMessage(
+          agent.phone,
+          `💬 Customer replied on a ticket\n\nSubject: "${ticket.subject}"\n\n"${customerMessage.slice(0, 160)}"\n\n👉 ${appUrl}/tickets/${ticketId}`
+        ).catch(() => {});
+      }
+      console.log(`[FollowUp] ticket=${ticketId} already with human agent — re-opened`);
+      return;
+    }
+
+    // Build the conversation transcript so the AI won't repeat what it already said.
+    const convo = [
+      `Customer: ${ticket.body}`,
+      ...ticket.replies.filter((r) => !r.isInternal).map((r) => `${r.isAI ? 'Support' : 'Customer'}: ${r.body}`),
+      `Customer: ${customerMessage}`,
+    ].join('\n\n');
+
+    const result = await autoResolveFromKB(ticket.subject, customerMessage, convo);
+    console.log(`[FollowUp] ticket=${ticketId} result=${result.status}${result.status === 'escalate' ? ` reason=${result.reason}` : ''}`);
+
+    if (result.status === 'resolved') {
+      const isWhatsApp = ticket.source === 'WHATSAPP';
+      await prisma.reply.create({
+        data: { body: result.reply, isAI: true, sentViaEmail: !isWhatsApp, sentViaWhatsApp: isWhatsApp, ticketId },
+      });
+      await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'RESOLVED', aiResolved: true } });
+      if (isWhatsApp && ticket.fromPhone) {
+        sendWhatsAppMessage(ticket.fromPhone, result.reply).catch((e) => console.error(`[FollowUp] WhatsApp FAILED: ${e.message}`));
+      } else {
+        sendEmail({ to: ticket.fromEmail, toName: ticket.fromName, subject: ticket.subject, body: result.reply, replyToTicketId: ticketId })
+          .catch((e) => console.error(`[FollowUp] email FAILED: ${e.message}`));
+      }
+    } else {
+      // AI couldn't solve on the retry → hand to a human agent.
+      const reason = result.status === 'escalate' ? result.reason : "AI's earlier suggestion did not resolve the issue";
+      await assignTicketToHuman(ticketId, reason);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[FollowUp] ERROR for ticket ${ticketId}: ${msg}`);
     await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'OPEN' } }).catch(() => {});
   }
 }

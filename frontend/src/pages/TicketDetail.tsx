@@ -556,21 +556,34 @@ export default function TicketDetail() {
                 </span>
               </h2>
               <div className="space-y-3">
-                {replies.map((reply) => (
+                {replies.map((reply) => {
+                  // A reply that is neither AI nor from an internal agent is the customer's
+                  // own message (an inbound email follow-up threaded onto this ticket).
+                  const isCustomer = !reply.isAI && !reply.author;
+                  return (
                   <div key={reply.id}
                     className={`rounded-xl px-4 py-4 text-sm border ${
-                      reply.isAI ? 'bg-blue-50/60 border-blue-100' : 'bg-slate-50 border-slate-100'
+                      reply.isAI ? 'bg-blue-50/60 border-blue-100'
+                        : isCustomer ? 'bg-amber-50/60 border-amber-100'
+                        : 'bg-slate-50 border-slate-100'
                     }`}
                   >
                     <div className="flex items-center gap-2 mb-2.5">
                       <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                        reply.isAI ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'
+                        reply.isAI ? 'bg-blue-600 text-white'
+                          : isCustomer ? 'bg-amber-400 text-white'
+                          : 'bg-slate-200 text-slate-600'
                       }`}>
-                        {reply.isAI ? <Bot className="w-3 h-3" /> : (reply.author?.name?.charAt(0) || 'A')}
+                        {reply.isAI ? <Bot className="w-3 h-3" /> : ((isCustomer ? ticket.fromName : reply.author?.name)?.charAt(0) || 'A')}
                       </div>
-                      <span className="font-semibold text-slate-700 text-xs">{reply.author?.name || 'Agent'}</span>
+                      <span className="font-semibold text-slate-700 text-xs">{isCustomer ? ticket.fromName : (reply.author?.name || 'Agent')}</span>
                       {reply.isAI && (
                         <Badge className="text-[10px] h-4 px-2 rounded-full bg-blue-100 text-blue-700 border-0 font-semibold hover:bg-blue-100">AI</Badge>
+                      )}
+                      {isCustomer && (
+                        <Badge className="text-[10px] h-4 px-2 rounded-full bg-amber-100 text-amber-700 border-0 font-semibold hover:bg-amber-100 flex items-center gap-1">
+                          <Mail className="w-2.5 h-2.5" /> Customer
+                        </Badge>
                       )}
                       {reply.sentViaEmail && (
                         <Badge className="text-[10px] h-4 px-2 rounded-full bg-emerald-100 text-emerald-700 border-0 font-semibold hover:bg-emerald-100 flex items-center gap-1">
@@ -586,7 +599,8 @@ export default function TicketDetail() {
                     </div>
                     <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{reply.body}</p>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

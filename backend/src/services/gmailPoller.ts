@@ -2,12 +2,24 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser, ParsedMail } from 'mailparser';
 import { prisma } from '../lib/prisma';
 import { classifyTicket, scorePriority, isGenuineSupportEmail, classifyIntent, describeEmailImage } from './aiService';
-import { triggerAutoResolve } from '../controllers/ticketController';
+import { triggerAutoResolve, handleEmailFollowUp } from '../controllers/ticketController';
 
 const POLL_INTERVAL_MS = 30_000;
 
 // Only process emails that arrive after the server starts
 const SERVER_START_TIME = new Date();
+
+// Our outgoing replies carry a Message-ID like <sahayak-ticket-<id>-<ts>@sahayak.support>.
+// When a customer replies, their mail client echoes it in In-Reply-To / References — so we
+// can tell this email is a follow-up to an existing ticket, not a brand-new request.
+function extractFollowUpTicketId(parsed: ParsedMail): string | null {
+  const refs = [
+    parsed.inReplyTo,
+    ...(Array.isArray(parsed.references) ? parsed.references : parsed.references ? [parsed.references] : []),
+  ].filter(Boolean).join(' ');
+  const m = refs.match(/sahayak-ticket-([a-z0-9]+)-\d+@/i);
+  return m ? m[1] : null;
+}
 
 async function fetchUnreadEmails() {
   if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) return;
@@ -105,6 +117,23 @@ async function fetchUnreadEmails() {
               if (descriptions.length > 0) {
                 const imageSection = `📎 Attached image(s):\n${descriptions.join('\n\n')}`;
                 body = body.trim() ? `${body.trim()}\n\n---\n${imageSection}` : imageSection;
+              }
+            }
+
+            // ── Follow-up on an existing ticket? ─────────────────────────────
+            // If this email threads back to a ticket we already replied to, don't make a
+            // NEW ticket — route it into the conversation (AI retries with context, then
+            // hands to a human). This stops the "same canned reply again" problem.
+            const followUpTicketId = extractFollowUpTicketId(parsed);
+            if (followUpTicketId) {
+              const existing = await prisma.ticket.findUnique({ where: { id: followUpTicketId } });
+              if (existing && existing.status !== 'CLOSED') {
+                console.log(`[GmailPoller] Follow-up on ticket=${followUpTicketId} from ${fromEmail}`);
+                client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
+                await handleEmailFollowUp(followUpTicketId, body).catch((e) =>
+                  console.error(`[GmailPoller] Follow-up handling failed: ${e instanceof Error ? e.message : e}`)
+                );
+                continue;
               }
             }
 
