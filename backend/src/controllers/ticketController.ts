@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { TicketStatus, TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
-import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, classifyIntent, parseGeminiError } from '../services/aiService';
+import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, classifyIntent, parseAIError } from '../services/aiService';
 import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getChatHistory, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
@@ -12,7 +12,7 @@ export async function triggerAutoResolve(ticketId: string) {
     await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'PROCESSING' } });
     const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) { console.log(`[AutoResolve] ticket not found`); return; }
-    console.log(`[AutoResolve] calling Gemini for subject="${ticket.subject}"`);
+    console.log(`[AutoResolve] calling AI for subject="${ticket.subject}"`);
     const result = await autoResolveFromKB(ticket.subject, ticket.body);
     console.log(`[AutoResolve] ticket=${ticketId} result=${result.status}${result.status === 'escalate' ? ` reason=${result.reason}` : ''}`);
     if (result.status === 'resolved') {
@@ -251,7 +251,7 @@ export const classifyTicketHandler = async (req: AuthRequest, res: Response) => 
     res.json({ ticket: updated, category });
   } catch (err) {
     console.error('classifyTicket error:', err);
-    res.status(500).json({ error: parseGeminiError(err) });
+    res.status(500).json({ error: parseAIError(err) });
   }
 };
 
@@ -268,7 +268,7 @@ export const summarizeTicketHandler = async (req: AuthRequest, res: Response) =>
     res.json({ ticket: updated, summary });
   } catch (err) {
     console.error('summarizeTicket error:', err);
-    res.status(500).json({ error: parseGeminiError(err) });
+    res.status(500).json({ error: parseAIError(err) });
   }
 };
 
@@ -295,7 +295,7 @@ export const suggestReplyHandler = async (req: AuthRequest, res: Response) => {
     res.json({ ticket: updated, suggestedReply });
   } catch (err) {
     console.error('suggestReply error:', err);
-    res.status(500).json({ error: parseGeminiError(err) });
+    res.status(500).json({ error: parseAIError(err) });
   }
 };
 
@@ -383,7 +383,7 @@ export const detectLanguageHandler = async (req: AuthRequest, res: Response) => 
     });
     res.json({ ticket: updated });
   } catch (err) {
-    res.status(500).json({ error: parseGeminiError(err) });
+    res.status(500).json({ error: parseAIError(err) });
   }
 };
 
@@ -396,7 +396,7 @@ export const prioritizeTicketHandler = async (req: AuthRequest, res: Response) =
     const updated = await prisma.ticket.update({ where: { id: ticket.id }, data: { priority } });
     res.json({ ticket: updated, priority });
   } catch (err) {
-    res.status(500).json({ error: parseGeminiError(err) });
+    res.status(500).json({ error: parseAIError(err) });
   }
 };
 

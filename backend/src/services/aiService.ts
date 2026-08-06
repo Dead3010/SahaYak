@@ -53,7 +53,7 @@ async function ollamaChat(
 const stripFences = (text: string): string =>
   text.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
 
-export function parseGeminiError(err: unknown): string {
+export function parseAIError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes('ECONNREFUSED') || msg.toLowerCase().includes('fetch failed') || msg.includes('11434'))
     return 'Local AI (Ollama) is not reachable. Make sure Ollama is running (ollama serve).';

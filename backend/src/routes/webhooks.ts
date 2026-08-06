@@ -268,7 +268,7 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
     }
 
     // Casual-chat / spam filter — but ONLY works while the AI is reachable.
-    // If the AI is unavailable (e.g. Gemini daily quota exhausted), the call throws
+    // If the AI is unavailable (e.g. the local model is down), the call throws
     // and we default to `true` — so the message is NOT dropped, it still becomes a
     // ticket in the Tickets (General) section. Nothing is ever lost.
     const isSupport = await isSupportQuery(text).catch(() => true);

@@ -60,7 +60,7 @@ async function fetchUnreadEmails() {
             if (!fromEmail || !body) continue;
 
             // Spam / newsletter filter — but ONLY works while the AI is reachable.
-            // If the AI is unavailable (e.g. Gemini daily quota exhausted), the call
+            // If the AI is unavailable (e.g. the local model is down), the call
             // throws and we default to `true` — so the email is NOT dropped, it still
             // becomes a ticket in the Tickets (General) section. Nothing is ever lost.
             const genuine = await isGenuineSupportEmail(subject, body, fromEmail).catch(() => true);
