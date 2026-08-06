@@ -345,7 +345,7 @@ Respond in this exact JSON format (no markdown, no code fences):
 // always create a ticket (deterministic, no reliance on the model missing it when
 // the request is wrapped in casual small-talk).
 const SUPPORT_KEYWORDS =
-  /\b(password|log\s?-?in|sign\s?-?in|log\s?out|account|reset|unlock|locked|otp|verif|refund|billing|invoice|payment|charged|subscription|renew|cancel|error|bug|crash|glitch|not\s+working|doesn'?t\s+work|can'?t|cannot|unable|broken|failed|failure|not\s+able|issue|problem|help\s+with|support|complaint|feature\s+request)\b/i;
+  /\b(password|log\s?-?in|sign\s?-?in|log\s?out|account|reset|unlock|locked|otp|verif|refund|billing|invoice|payment|charged|subscription|renew|cancel|error|bug|crash|glitch|not\s+working|doesn'?t\s+work|can'?t|cannot|unable|broken|failed|failure|not\s+able|issue|problem|help\s+with|support|complaint|feature\s+request|pric(?:e|ing)|plan|plans|quote|quotation|demo|trial|buy|purchase|cost|upgrade|enquir|inquir|interested|subscribe|sales)\b/i;
 
 export async function isGenuineSupportEmail(subject: string, body: string, fromEmail: string): Promise<boolean> {
   const combined = `${subject} ${body}`;
@@ -361,9 +361,12 @@ Body (first 500 chars): ${body.slice(0, 500)}
 
 Answer only YES or NO.
 
-Answer YES if the email contains ANY genuine support need — a question, problem, or request about an account, login, password, product, billing, refund, bug, or feature — EVEN IF it is mixed with casual greetings or small talk.
+Answer YES if the email contains ANY genuine customer need, INCLUDING BOTH:
+- a support request — a question or problem about an account, login, password, product, billing, refund, bug, or feature; OR
+- a sales / pre-sales enquiry — interest in pricing, plans, quotes, a demo, a trial, or buying/subscribing to the product (e.g. "what is your yearly plan", "how much does it cost", "I'd like a demo").
+Answer YES even if it is short or mixed with casual greetings or small talk.
 
-Answer NO only if the email has NO support request at all, i.e. it is purely: casual chit-chat, newsletters, marketing/promotions, automated notifications, receipts, spam, phishing, or out-of-office replies.`,
+Answer NO only if the email has NO support or sales request at all, i.e. it is purely: casual chit-chat, newsletters, marketing/promotions the SENDER is pushing, automated notifications, receipts, spam, phishing, or out-of-office replies.`,
     { temperature: 0 }
   );
   return text.toUpperCase().startsWith('YES');
@@ -374,12 +377,15 @@ export async function isSupportQuery(message: string): Promise<boolean> {
   if (SUPPORT_KEYWORDS.test(message)) return true;
 
   const text = await ollamaGenerate(
-    `Does this message contain a genuine customer support request? Answer only YES or NO.
+    `Does this message contain a genuine customer support OR sales enquiry? Answer only YES or NO.
 
 Message: "${message}"
 
-Answer YES if it asks about or reports a problem with an account, login, password, product, billing, refund, bug, or feature — even if mixed with greetings or small talk.
-Answer NO only if it is purely casual greetings, random chit-chat, personal conversation, emojis only, gibberish, or a test message with no support request.`,
+Answer YES if it either:
+- asks about or reports a problem with an account, login, password, product, billing, refund, bug, or feature; OR
+- is a sales / pre-sales enquiry — pricing, plans, a quote, a demo, a trial, or interest in buying/subscribing (e.g. "what is your yearly plan", "how much does it cost").
+Answer YES even if it is short or mixed with greetings or small talk.
+Answer NO only if it is purely casual greetings, random chit-chat, personal conversation, emojis only, gibberish, or a test message with no support or sales request.`,
     { temperature: 0 }
   );
   return text.toUpperCase().includes('YES');

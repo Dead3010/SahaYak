@@ -267,11 +267,15 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
       return;
     }
 
-    // Casual-chat / spam filter — but ONLY works while the AI is reachable.
-    // If the AI is unavailable (e.g. the local model is down), the call throws
-    // and we default to `true` — so the message is NOT dropped, it still becomes a
-    // ticket in the Tickets (General) section. Nothing is ever lost.
-    const isSupport = await isSupportQuery(text).catch(() => true);
+    // Casual-chat / spam filter. If the AI is unreachable we do NOT create a ticket —
+    // the message is skipped rather than dumped into the Tickets section.
+    let isSupport: boolean;
+    try {
+      isSupport = await isSupportQuery(text);
+    } catch {
+      console.log(`[WhatsApp] AI unavailable — skipping message from ${senderName}`);
+      return;
+    }
     if (!isSupport) {
       sendWhatsAppMessage(
         replyTarget,

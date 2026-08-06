@@ -5,7 +5,6 @@ import Layout from './components/Layout';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
-import Tickets from './pages/Tickets';
 import Leads from './pages/Leads';
 import Reports from './pages/Reports';
 import TicketDetail from './pages/TicketDetail';
@@ -54,7 +53,6 @@ export default function App() {
             }
           >
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/tickets" element={<Tickets typeFilter="GENERAL" />} />
             <Route path="/leads" element={<Leads />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/tickets/:id" element={<TicketDetail />} />

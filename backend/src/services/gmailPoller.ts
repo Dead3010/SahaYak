@@ -78,18 +78,15 @@ async function fetchUnreadEmails() {
             // Accept the email if it has text OR at least one image to read.
             if (!fromEmail || (!body.trim() && imageAttachments.length === 0)) continue;
 
-            // ── Reply-loop guard ─────────────────────────────────────────────
-            // Skip mail that WE sent. When the AI auto-resolves a ticket it emails
-            // a reply from the support inbox. If that reply lands back in this same
-            // inbox, we'd ticket it, auto-resolve it, reply again — an infinite loop
-            // of "Re: ..." tickets. Never create a ticket from our own address.
             const supportAddr = (process.env.GMAIL_USER || '').toLowerCase().trim();
-            if (supportAddr && fromEmail.toLowerCase().trim() === supportAddr) {
-              console.log(`[GmailPoller] Skipped own/auto-reply email: "${subject}"`);
-              client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
-              continue;
-            }
+            const isFromSelf = !!supportAddr && fromEmail.toLowerCase().trim() === supportAddr;
 
+            // ── Reply-loop guard ─────────────────────────────────────────────
+            // Our own AI replies carry an "Auto-Submitted: auto-generated" header, so the
+            // auto-generated filter below catches them and breaks the reply loop. We do NOT
+            // blanket-skip every email from our own address — that would also drop genuine
+            // test emails a user sends from the support inbox itself.
+            //
             // Skip auto-generated mail (auto-replies, out-of-office, bounces, bulk).
             // These would otherwise trigger the same reply loop with external servers.
             const autoSubmitted = String(parsed.headers?.get('auto-submitted') || '').toLowerCase();
@@ -124,7 +121,9 @@ async function fetchUnreadEmails() {
             // If this email threads back to a ticket we already replied to, don't make a
             // NEW ticket — route it into the conversation (AI retries with context, then
             // hands to a human). This stops the "same canned reply again" problem.
-            const followUpTicketId = extractFollowUpTicketId(parsed);
+            // (Ignore the follow-up token on mail from our own address — that would be one
+            // of our replies that somehow lost its Auto-Submitted header; don't loop it.)
+            const followUpTicketId = isFromSelf ? null : extractFollowUpTicketId(parsed);
             if (followUpTicketId) {
               const existing = await prisma.ticket.findUnique({ where: { id: followUpTicketId } });
               if (existing && existing.status !== 'CLOSED') {
@@ -137,11 +136,16 @@ async function fetchUnreadEmails() {
               }
             }
 
-            // Spam / newsletter filter — but ONLY works while the AI is reachable.
-            // If the AI is unavailable (e.g. the local model is down), the call
-            // throws and we default to `true` — so the email is NOT dropped, it still
-            // becomes a ticket in the Tickets (General) section. Nothing is ever lost.
-            const genuine = await isGenuineSupportEmail(subject, body, fromEmail).catch(() => true);
+            // Spam / newsletter filter. If the AI is unreachable we do NOT create a
+            // ticket — the email is left unread and retried on the next poll once the AI
+            // is back, so no junk ticket is dumped into the Tickets section meanwhile.
+            let genuine: boolean;
+            try {
+              genuine = await isGenuineSupportEmail(subject, body, fromEmail);
+            } catch {
+              console.log(`[GmailPoller] AI unavailable — leaving "${subject}" unread to retry next poll`);
+              continue; // not marked as \\Seen → retried when the AI recovers
+            }
             if (!genuine) {
               console.log(`[GmailPoller] Skipped non-support email: "${subject}" from ${fromEmail}`);
               client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
