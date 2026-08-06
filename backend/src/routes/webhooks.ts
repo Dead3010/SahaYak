@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { sendWhatsAppMessage, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
 import { triggerAutoResolve } from '../controllers/ticketController';
-import { scorePriority, analyzeBug, classifyTicket, isSupportQuery, classifyIntent } from '../services/aiService';
+import { scorePriority, analyzeBug, classifyTicket, isSupportQuery, classifyIntent, analyzeWhatsAppImage } from '../services/aiService';
 import { Product } from '@prisma/client';
 
 function detectProduct(name: string): Product | null {
@@ -170,7 +170,7 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
     // Only handle incoming messages
     if (body?.typeWebhook !== 'incomingMessageReceived') return;
     const msgType: string = body?.messageData?.typeMessage || '';
-    if (msgType !== 'textMessage') return;
+    if (msgType !== 'textMessage' && msgType !== 'imageMessage') return;
 
     const chatId: string = body.senderData?.chatId || '';
     const senderPhone: string = body.senderData?.sender?.replace('@c.us', '') || '';
@@ -178,6 +178,60 @@ router.post('/whatsapp', async (req: Request, res: Response) => {
     const text: string = body.messageData?.textMessageData?.textMessage || '';
 
     if (!chatId) return;
+
+    // ── Image message handler (local vision model) ──────────────────────────────
+    if (msgType === 'imageMessage') {
+      const downloadUrl: string = body.messageData?.fileMessageData?.downloadUrl || '';
+      const mimeType: string = body.messageData?.fileMessageData?.mimeType || 'image/jpeg';
+      if (!downloadUrl) return;
+
+      const isGroup = chatId.endsWith('@g.us');
+      const replyTarget = chatId.replace('@g.us', '').replace('@c.us', '');
+      const displayName = isGroup ? `${senderName} (Group)` : senderName;
+
+      try {
+        const analysis = await analyzeWhatsAppImage(downloadUrl, senderName, mimeType);
+
+        let groupProduct: Product | null = null;
+        if (isGroup) {
+          const groupName = await getContactName(replyTarget).catch(() => null);
+          if (groupName) groupProduct = detectProduct(groupName);
+        }
+
+        const ticket = await prisma.ticket.create({
+          data: {
+            subject: analysis.subject,
+            body: analysis.body,
+            fromEmail: `${senderPhone}@whatsapp`,
+            fromName: displayName,
+            fromPhone: replyTarget,
+            source: 'WHATSAPP',
+            ...(groupProduct ? { product: groupProduct } : {}),
+          },
+        });
+
+        console.log(`[WhatsApp] Image ticket from ${senderName} (${senderPhone}): ${ticket.id}`);
+
+        sendWhatsAppMessage(replyTarget, analysis.whatsappReply).catch(() => {});
+
+        // Route to the right section + classify/prioritize
+        classifyIntent(analysis.subject, analysis.body)
+          .then((type) => prisma.ticket.update({ where: { id: ticket.id }, data: { type } }))
+          .catch(() => {});
+
+        classifyTicket(ticket.subject, ticket.body)
+          .then(async (category) => {
+            await prisma.ticket.update({ where: { id: ticket.id }, data: { category, aiClassified: true } });
+            scorePriority(ticket.subject, ticket.body, category)
+              .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))
+              .catch(() => {});
+          })
+          .catch(() => {});
+      } catch (err) {
+        console.error('[WhatsApp] Image analysis error:', err instanceof Error ? err.message : err);
+      }
+      return;
+    }
 
     if (!text) return;
 

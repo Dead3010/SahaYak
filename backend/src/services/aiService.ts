@@ -9,6 +9,7 @@ import { join } from 'path';
 // ─────────────────────────────────────────────────────────────────────────────
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
+const OLLAMA_VISION_MODEL = process.env.OLLAMA_VISION_MODEL || 'llava';
 const CLASSIFIER_URL = process.env.CLASSIFIER_URL || 'http://localhost:8000';
 
 async function ollamaGenerate(
@@ -421,4 +422,50 @@ ${kbContext}
 Write only the reply email body (no subject line, no "From/To" headers). Start with a greeting.`,
     { temperature: 0.5 }
   );
+}
+
+// ── WhatsApp image analysis (local vision model via Ollama) ──────────────────
+export interface ImageAnalysisResult {
+  subject: string;
+  body: string;
+  whatsappReply: string;
+}
+
+export async function analyzeWhatsAppImage(
+  imageUrl: string,
+  senderName: string,
+  _mimeType = 'image/jpeg'
+): Promise<ImageAnalysisResult> {
+  const response = await fetch(imageUrl);
+  if (!response.ok) throw new Error(`Failed to download image: ${response.status}`);
+  const base64 = Buffer.from(await response.arrayBuffer()).toString('base64');
+
+  const res = await fetch(`${OLLAMA_URL}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: OLLAMA_VISION_MODEL,
+      prompt: `You are a customer support agent. A user named "${senderName}" sent this image to show their issue. Look carefully at the image and respond ONLY with JSON in exactly this shape:
+{"subject":"<short 1-line title describing the issue visible in the image>","body":"## Issue from Image\\n\\nUser: ${senderName}\\n\\n**What is visible:** <describe what the image shows>\\n\\n**Probable Cause:** <what likely caused this>\\n\\n**Suggested Fix:** <step-by-step fix>","whatsappReply":"<friendly WhatsApp reply to the user explaining what you see and the fix, max 3-4 lines>"}`,
+      images: [base64],
+      format: 'json',
+      stream: false,
+      keep_alive: '30m',
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw new Error(`Ollama vision ${res.status}: ${await res.text().catch(() => '')}`);
+  const data = (await res.json()) as { response?: string };
+  const text = stripFences((data.response || '').trim());
+
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed.subject && parsed.body && parsed.whatsappReply) return parsed as ImageAnalysisResult;
+  } catch { /* fall through */ }
+
+  return {
+    subject: 'Image support request',
+    body: `## Issue from Image\n\nUser: ${senderName}\n\n(AI could not analyze the image automatically. Please review manually.)`,
+    whatsappReply: `Hi ${senderName}! We received your image and our team will review it shortly. 🙏`,
+  };
 }
