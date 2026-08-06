@@ -26,6 +26,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
       subject,
       text: options.body,
       html,
+      // Mark as auto-generated so any inbox monitor (incl. our own poller) can tell
+      // this is a support reply, not a fresh request — prevents auto-reply loops.
+      headers: { 'Auto-Submitted': 'auto-generated' },
     });
     return;
   }
@@ -39,6 +42,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
     subject,
     text: options.body,
     html,
+    // Mark as auto-generated so any inbox monitor can tell this is a support reply,
+    // not a fresh request — prevents auto-reply loops.
+    headers: { 'Auto-Submitted': 'auto-generated' },
   });
   if (error) throw new Error(error.message);
 }

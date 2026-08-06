@@ -425,6 +425,34 @@ Write only the reply email body (no subject line, no "From/To" headers). Start w
   );
 }
 
+// ── Email image attachment analysis (local vision model via Ollama) ──────────
+// Reads an image a customer attached to a support email and returns a short plain-text
+// description of what it shows (error screens, messages, the problem visible, etc.)
+// so it can be folded into the ticket body — the AI classification, auto-resolve and
+// human agents then all "see" what was in the picture.
+export async function describeEmailImage(
+  base64: string,
+  senderName: string,
+  _mimeType = 'image/jpeg'
+): Promise<string> {
+  const res = await fetch(`${OLLAMA_URL}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: OLLAMA_VISION_MODEL,
+      prompt: `You are a customer support agent. A user named "${senderName}" attached this image to a support email. Look carefully at the image and describe, in 2-4 sentences, exactly what it shows: any error messages (quote them verbatim), the screen or feature involved, and the problem that is visible. Write plain text only — no markdown, no preamble.`,
+      images: [base64],
+      stream: false,
+      keep_alive: 0, // unload the heavy vision model right after — frees ~5 GB RAM (attachments are rare)
+      options: { temperature: 0.2 },
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw new Error(`Ollama vision ${res.status}: ${await res.text().catch(() => '')}`);
+  const data = (await res.json()) as { response?: string };
+  return (data.response || '').trim();
+}
+
 // ── WhatsApp image analysis (local vision model via Ollama) ──────────────────
 export interface ImageAnalysisResult {
   subject: string;
@@ -451,7 +479,7 @@ export async function analyzeWhatsAppImage(
       images: [base64],
       format: 'json',
       stream: false,
-      keep_alive: '30m',
+      keep_alive: 0, // unload the heavy vision model right after — frees ~5 GB RAM (images are rare)
     }),
     signal: AbortSignal.timeout(120_000),
   });

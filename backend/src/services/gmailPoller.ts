@@ -1,7 +1,7 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser, ParsedMail } from 'mailparser';
 import { prisma } from '../lib/prisma';
-import { classifyTicket, scorePriority, isGenuineSupportEmail, classifyIntent } from './aiService';
+import { classifyTicket, scorePriority, isGenuineSupportEmail, classifyIntent, describeEmailImage } from './aiService';
 import { triggerAutoResolve } from '../controllers/ticketController';
 
 const POLL_INTERVAL_MS = 30_000;
@@ -55,9 +55,58 @@ async function fetchUnreadEmails() {
             const fromEmail = fromRaw?.address || '';
             const fromName = fromRaw?.name || fromEmail;
             const subject = (typeof parsed.subject === 'string' ? parsed.subject : '') || '(no subject)';
-            const body = parsed.text || (typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, '') : '') || '';
+            let body = parsed.text || (typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, '') : '') || '';
 
-            if (!fromEmail || !body) continue;
+            // Image attachments (screenshots of the issue) — analysed below and folded
+            // into the ticket body so a photo-only email still becomes a useful ticket.
+            const imageAttachments = (parsed.attachments || []).filter(
+              (a) => a.contentType?.toLowerCase().startsWith('image/') && a.content && a.content.length > 0
+            );
+
+            // Accept the email if it has text OR at least one image to read.
+            if (!fromEmail || (!body.trim() && imageAttachments.length === 0)) continue;
+
+            // ── Reply-loop guard ─────────────────────────────────────────────
+            // Skip mail that WE sent. When the AI auto-resolves a ticket it emails
+            // a reply from the support inbox. If that reply lands back in this same
+            // inbox, we'd ticket it, auto-resolve it, reply again — an infinite loop
+            // of "Re: ..." tickets. Never create a ticket from our own address.
+            const supportAddr = (process.env.GMAIL_USER || '').toLowerCase().trim();
+            if (supportAddr && fromEmail.toLowerCase().trim() === supportAddr) {
+              console.log(`[GmailPoller] Skipped own/auto-reply email: "${subject}"`);
+              client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
+              continue;
+            }
+
+            // Skip auto-generated mail (auto-replies, out-of-office, bounces, bulk).
+            // These would otherwise trigger the same reply loop with external servers.
+            const autoSubmitted = String(parsed.headers?.get('auto-submitted') || '').toLowerCase();
+            const precedence = String(parsed.headers?.get('precedence') || '').toLowerCase();
+            if ((autoSubmitted && autoSubmitted !== 'no') || ['bulk', 'auto_reply', 'list', 'junk'].includes(precedence)) {
+              console.log(`[GmailPoller] Skipped auto-generated email: "${subject}"`);
+              client.messageFlagsAdd({ uid: msg.uid } as unknown as number[], ['\\Seen'], { uid: true }).catch(() => {});
+              continue;
+            }
+
+            // Read any attached images (screenshots of the issue) with the vision model
+            // and fold their description into the body BEFORE anything else runs — so the
+            // spam filter, classification, priority and auto-resolve all "see" the picture.
+            if (imageAttachments.length > 0) {
+              const descriptions: string[] = [];
+              for (const att of imageAttachments.slice(0, 3)) {
+                try {
+                  const base64 = (att.content as Buffer).toString('base64');
+                  const desc = await describeEmailImage(base64, fromName, att.contentType);
+                  if (desc) descriptions.push(`**${att.filename || 'attached image'}:** ${desc}`);
+                } catch (e) {
+                  console.error(`[GmailPoller] Image analysis failed: ${e instanceof Error ? e.message : e}`);
+                }
+              }
+              if (descriptions.length > 0) {
+                const imageSection = `📎 Attached image(s):\n${descriptions.join('\n\n')}`;
+                body = body.trim() ? `${body.trim()}\n\n---\n${imageSection}` : imageSection;
+              }
+            }
 
             // Spam / newsletter filter — but ONLY works while the AI is reachable.
             // If the AI is unavailable (e.g. the local model is down), the call
