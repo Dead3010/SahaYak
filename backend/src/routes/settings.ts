@@ -3,6 +3,7 @@ import { authenticate, requireAdmin } from '../middleware/auth';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { scorePriority } from '../services/aiService';
+import { triggerAutoResolve } from '../controllers/ticketController';
 import { Product } from '@prisma/client';
 
 const router = Router();
@@ -48,6 +49,9 @@ router.post('/report-issue', async (req: Request, res: Response) => {
         category: 'TECHNICAL_QUESTION',
       },
     });
+
+    // Auto-process like an incoming ticket: auto-reply from KB if possible, else assign to a team
+    triggerAutoResolve(ticket.id).catch(() => {});
 
     scorePriority(ticket.subject, body, ticket.category)
       .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))
@@ -101,6 +105,9 @@ router.post('/report-bug', async (req: Request, res: Response) => {
         ...(isKnownProduct ? { product: product as Product } : {}),
       },
     });
+
+    // Auto-process like an incoming ticket: auto-reply from KB if possible, else assign to a team
+    triggerAutoResolve(ticket.id).catch(() => {});
 
     scorePriority(ticket.subject, body, ticket.category)
       .then((priority) => prisma.ticket.update({ where: { id: ticket.id }, data: { priority } }))

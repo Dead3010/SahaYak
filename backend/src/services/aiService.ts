@@ -227,7 +227,8 @@ or
 
   try {
     const parsed = JSON.parse(text);
-    if (parsed.decision === 'RESOLVE' && parsed.reply) return { status: 'resolved', reply: parsed.reply };
+    if (parsed.decision === 'RESOLVE' && parsed.reply)
+      return { status: 'resolved', reply: String(parsed.reply).replace(/<[^>]+>/g, '').trim() };
     if (parsed.decision === 'ESCALATE' && parsed.reason) return { status: 'escalate', reason: parsed.reason };
     return { status: 'unresolved' };
   } catch {
