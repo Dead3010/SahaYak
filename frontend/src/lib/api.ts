@@ -91,4 +91,13 @@ export const api = {
     send: (message: string, history: Array<{ role: string; parts: string }>) =>
       request<{ reply: string }>('POST', '/chat', { message, history }),
   },
+
+  knowledgeBase: {
+    list: () => request<{ entries: import('../types').KnowledgeBaseEntry[] }>('GET', '/knowledge-base'),
+    create: (data: { title: string; content: string; category: string }) =>
+      request<{ entry: import('../types').KnowledgeBaseEntry }>('POST', '/knowledge-base', data),
+    update: (id: string, data: Partial<{ title: string; content: string; category: string }>) =>
+      request<{ entry: import('../types').KnowledgeBaseEntry }>('PATCH', `/knowledge-base/${id}`, data),
+    delete: (id: string) => request<{ message: string }>('DELETE', `/knowledge-base/${id}`),
+  },
 };

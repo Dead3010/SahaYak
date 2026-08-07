@@ -19,6 +19,7 @@ import settingsRoutes from './routes/settings';
 import teamRoutes from './routes/teams';
 import webhookRoutes from './routes/webhooks';
 import chatRoutes from './routes/chat';
+import knowledgeBaseRoutes from './routes/knowledgeBase';
 import { startGmailPoller } from './services/gmailPoller';
 
 const app = express();
@@ -37,6 +38,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/teams', teamRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/knowledge-base', knowledgeBaseRoutes);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

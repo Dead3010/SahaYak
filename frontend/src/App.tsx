@@ -10,6 +10,7 @@ import Reports from './pages/Reports';
 import TicketDetail from './pages/TicketDetail';
 import Users from './pages/Users';
 import Teams from './pages/Teams';
+import KnowledgeBase from './pages/KnowledgeBase';
 import EmailSetup from './pages/EmailSetup';
 import Forbidden from './pages/Forbidden';
 
@@ -69,6 +70,14 @@ export default function App() {
               element={
                 <RequireAdmin>
                   <Teams />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="/knowledge-base"
+              element={
+                <RequireAdmin>
+                  <KnowledgeBase />
                 </RequireAdmin>
               }
             />

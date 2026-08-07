@@ -28,6 +28,7 @@ const navItems = [
 const adminNavItems = [
   { to: '/users', label: 'Users', initials: 'Us', color: '#c2410c', bg: '#ffedd5', end: false },
   { to: '/teams', label: 'Teams', initials: 'Te', color: '#6d28d9', bg: '#ede9fe', end: false },
+  { to: '/knowledge-base', label: 'Knowledge', initials: 'KB', color: '#0369a1', bg: '#e0f2fe', end: false },
 ];
 
 export default function Sidebar({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileOpen: (v: boolean) => void }) {

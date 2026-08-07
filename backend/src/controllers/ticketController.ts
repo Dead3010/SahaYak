@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { TicketStatus, TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, classifyIntent, parseAIError } from '../services/aiService';
+import { getKbMarkdown, getKbEntries } from '../services/kbService';
 import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getChatHistory, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
@@ -62,7 +63,8 @@ export async function triggerAutoResolve(ticketId: string) {
     const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) { console.log(`[AutoResolve] ticket not found`); return; }
     console.log(`[AutoResolve] calling AI for subject="${ticket.subject}"`);
-    const result = await autoResolveFromKB(ticket.subject, ticket.body);
+    const knowledgeBase = await getKbMarkdown();
+    const result = await autoResolveFromKB(ticket.subject, ticket.body, knowledgeBase);
     console.log(`[AutoResolve] ticket=${ticketId} result=${result.status}${result.status === 'escalate' ? ` reason=${result.reason}` : ''}`);
     if (result.status === 'resolved') {
       const isWhatsApp = ticket.source === 'WHATSAPP';
@@ -130,7 +132,8 @@ export async function handleEmailFollowUp(ticketId: string, customerMessage: str
       `Customer: ${customerMessage}`,
     ].join('\n\n');
 
-    const result = await autoResolveFromKB(ticket.subject, customerMessage, convo);
+    const knowledgeBase = await getKbMarkdown();
+    const result = await autoResolveFromKB(ticket.subject, customerMessage, knowledgeBase, convo);
     console.log(`[FollowUp] ticket=${ticketId} result=${result.status}${result.status === 'escalate' ? ` reason=${result.reason}` : ''}`);
 
     if (result.status === 'resolved') {
@@ -359,9 +362,7 @@ export const suggestReplyHandler = async (req: AuthRequest, res: Response) => {
     const ticket = await prisma.ticket.findUnique({ where: { id: (req.params.id as string) } });
     if (!ticket) { res.status(404).json({ error: 'Ticket not found' }); return; }
 
-    const kbEntries = await prisma.knowledgeBase.findMany({
-      where: { category: ticket.category },
-    });
+    const kbEntries = await getKbEntries(ticket.category);
 
     const suggestedReply = await suggestReply(
       ticket.subject,

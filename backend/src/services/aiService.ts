@@ -1,6 +1,4 @@
 import { TicketCategory, TicketPriority, TicketType } from '@prisma/client';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Local AI backends — no API key, no rate limits.
@@ -216,10 +214,9 @@ function retrieveKB(query: string, kb: string, topK = 4): string {
 export async function autoResolveFromKB(
   subject: string,
   body: string,
+  knowledgeBase: string,
   priorConversation?: string
 ): Promise<AutoResolveResult> {
-  const kbPath = join(__dirname, 'knowledge-base (2).md');
-  const knowledgeBase = readFileSync(kbPath, 'utf-8');
   const relevant = retrieveKB(`${subject} ${body} ${priorConversation || ''}`, knowledgeBase, 4);
 
   // When this is a follow-up (the customer already got one reply and came back),

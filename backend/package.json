@@ -11,6 +11,7 @@
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:seed": "ts-node prisma/seed.ts",
+    "db:seed:kb": "ts-node prisma/seedKnowledgeBase.ts",
     "test:dev": "dotenv -e .env.test -- ts-node-dev --respawn --transpile-only src/index.ts",
     "test:db:migrate": "dotenv -e .env.test -- prisma migrate deploy",
     "test:db:reset": "dotenv -e .env.test -- prisma migrate reset --force",

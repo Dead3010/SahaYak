@@ -1,8 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { prisma } from '../lib/prisma';
 import { chatWithGanga } from '../services/aiService';
+import { getKbMarkdown } from '../services/kbService';
 
 const router = Router();
 
@@ -14,17 +12,7 @@ router.post('/', async (req: Request, res: Response) => {
       return;
     }
 
-    const kbEntries = await prisma.knowledgeBase.findMany();
-    let kbContext: string;
-    if (kbEntries.length > 0) {
-      kbContext = kbEntries.map((e) => `### ${e.title}\n${e.content}`).join('\n\n');
-    } else {
-      try {
-        kbContext = readFileSync(join(__dirname, '../services/knowledge-base (2).md'), 'utf-8');
-      } catch {
-        kbContext = 'No knowledge base available.';
-      }
-    }
+    const kbContext = await getKbMarkdown();
 
     const reply = await chatWithGanga(message, history, kbContext);
     res.json({ reply });
