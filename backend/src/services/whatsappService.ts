@@ -1,13 +1,25 @@
-const BASE_URL = 'https://api.green-api.com';
+// WhatsApp integration via Baileys (self-hosted, no gateway, no per-number quota).
+// Links a WhatsApp account by scanning a QR once; the session is persisted to disk
+// so it stays logged in across restarts. Public API is unchanged from the old
+// Green-API implementation (sendWhatsAppMessage / getChatHistory / getContactName)
+// so callers (ticketController, webhooks) keep working without changes.
 
-function getChatId(phone: string): string {
-  // Group IDs are stored as numeric string of group ID — append @g.us
-  // Personal IDs are phone numbers — append @c.us
-  const digits = phone.replace(/\D/g, '');
-  // Green API group IDs are typically 18+ digits; phone numbers are 10-15
-  const isGroup = digits.length > 15;
-  return isGroup ? `${digits}@g.us` : `${digits}@c.us`;
-}
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason,
+  downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  type WASocket,
+  type WAMessage,
+} from '@whiskeysockets/baileys';
+import path from 'path';
+import fs from 'fs';
+import qrcode from 'qrcode-terminal';
+import QRCode from 'qrcode';
+import pino from 'pino';
+
+const logger = pino({ level: 'silent' });
+const AUTH_DIR = path.join(__dirname, '../../.baileys_auth');
 
 export interface WhatsAppMessage {
   type: 'incoming' | 'outgoing';
@@ -20,114 +32,163 @@ export interface WhatsAppMessage {
   caption?: string;
 }
 
-export async function getChatHistory(phone: string, count = 50): Promise<WhatsAppMessage[]> {
-  const instanceId = process.env.GREEN_API_INSTANCE_ID;
-  const apiToken = process.env.GREEN_API_TOKEN;
+let sock: WASocket | null = null;
+let isReady = false;
+let latestQr: string | null = null;
 
-  if (!instanceId || !apiToken) throw new Error('GREEN_API_INSTANCE_ID or GREEN_API_TOKEN not set');
+// In-memory rolling buffer of recent messages per chat (WhatsApp has no history API).
+const recentMessages = new Map<string, WhatsAppMessage[]>();
+const contactNames = new Map<string, string>(); // digits -> pushName
 
-  const chatId = getChatId(phone);
-  const url = `${BASE_URL}/waInstance${instanceId}/getChatHistory/${apiToken}`;
+// ── jid helpers ──────────────────────────────────────────────────────────────
+function digitsOf(jid: string): string {
+  return jid.split('@')[0].split(':')[0].replace(/\D/g, '');
+}
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatId, count }),
-  });
+// Accepts a full jid (…@s.whatsapp.net / …@g.us) OR a bare phone/group number.
+function toJid(to: string): string {
+  if (to.includes('@')) return to;
+  const digits = to.replace(/\D/g, '');
+  // Green-API group ids were 18+ digits; personal numbers are 10–15.
+  return digits.length > 15 ? `${digits}@g.us` : `${digits}@s.whatsapp.net`;
+}
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Green API error: ${text}`);
+function pushRecent(jid: string, msg: WhatsAppMessage) {
+  const arr = recentMessages.get(jid) || [];
+  arr.push(msg);
+  if (arr.length > 200) arr.shift();
+  recentMessages.set(jid, arr);
+}
+
+async function waitForSock(timeoutMs = 8000): Promise<WASocket> {
+  const start = Date.now();
+  while (!isReady || !sock) {
+    if (Date.now() - start > timeoutMs) throw new Error('WhatsApp (Baileys) is not connected. Scan the QR in the backend terminal.');
+    await new Promise((r) => setTimeout(r, 250));
   }
+  return sock;
+}
 
-  const MEDIA_TYPES = new Set(['imageMessage', 'videoMessage', 'documentMessage', 'audioMessage', 'stickerMessage', 'locationMessage', 'contactMessage']);
+// ── Public API (unchanged signatures) ────────────────────────────────────────
+export async function sendWhatsAppMessage(phone: string, message: string): Promise<void> {
+  const s = await waitForSock();
+  const jid = toJid(phone);
+  await s.sendMessage(jid, { text: message });
+  pushRecent(jid, { type: 'outgoing', textMessage: message, timestamp: Math.floor(Date.now() / 1000), senderName: 'Support', isMedia: false });
+}
 
-  const data = await response.json() as Array<{
-    type: string;
-    typeMessage?: string;
-    textMessage?: string;
-    extendedTextMessage?: { text?: string };
-    downloadUrl?: string;
-    caption?: string;
-    timestamp: number;
-    senderName?: string;
-  }>;
-
-  return data
-    .filter((m) => m.typeMessage)
-    .map((m) => {
-      const isMedia = MEDIA_TYPES.has(m.typeMessage!);
-      const text = m.textMessage || m.extendedTextMessage?.text || (isMedia ? '' : null);
-      if (!isMedia && !text) return null;
-      return {
-        type: m.type === 'incoming' ? 'incoming' : ('outgoing' as const),
-        textMessage: text || '',
-        timestamp: m.timestamp,
-        senderName: m.senderName || '',
-        isMedia,
-        mediaType: isMedia ? m.typeMessage : undefined,
-        downloadUrl: isMedia ? m.downloadUrl : undefined,
-        caption: isMedia ? m.caption : undefined,
-      };
-    })
-    .filter((m): m is NonNullable<typeof m> & WhatsAppMessage => m !== null);
+export async function getChatHistory(phone: string, count = 50): Promise<WhatsAppMessage[]> {
+  const arr = recentMessages.get(toJid(phone)) || [];
+  return arr.slice(-count);
 }
 
 export async function getContactName(phone: string): Promise<string | null> {
-  const instanceId = process.env.GREEN_API_INSTANCE_ID;
-  const apiToken = process.env.GREEN_API_TOKEN;
-
-  if (!instanceId || !apiToken) return null;
-
-  const digits = phone.replace(/\D/g, '');
-  const isGroup = digits.length > 15;
-
-  try {
-    if (isGroup) {
-      const groupId = `${digits}@g.us`;
-      const url = `${BASE_URL}/waInstance${instanceId}/getGroupData/${apiToken}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId }),
-      });
-      if (!response.ok) return null;
-      const data = await response.json() as { subject?: string };
-      return data.subject || null;
-    } else {
-      const chatId = `${digits}@c.us`;
-      const url = `${BASE_URL}/waInstance${instanceId}/getContactInfo/${apiToken}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chatId }),
-      });
-      if (!response.ok) return null;
-      const data = await response.json() as { name?: string; contactName?: string };
-      return data.name || data.contactName || null;
+  const jid = toJid(phone);
+  if (jid.endsWith('@g.us')) {
+    try {
+      const meta = await sock?.groupMetadata(jid);
+      return meta?.subject || null;
+    } catch {
+      return null;
     }
-  } catch {
-    return null;
   }
+  return contactNames.get(digitsOf(jid)) || null;
 }
 
-export async function sendWhatsAppMessage(phone: string, message: string): Promise<void> {
-  const instanceId = process.env.GREEN_API_INSTANCE_ID;
-  const apiToken = process.env.GREEN_API_TOKEN;
+export function isWhatsAppReady(): boolean {
+  return isReady;
+}
 
-  if (!instanceId || !apiToken) throw new Error('GREEN_API_INSTANCE_ID or GREEN_API_TOKEN not set');
+export function getWhatsAppQr(): string | null {
+  return latestQr;
+}
 
-  const url = `${BASE_URL}/waInstance${instanceId}/sendMessage/${apiToken}`;
-  const chatId = getChatId(phone);
+// ── Connection ───────────────────────────────────────────────────────────────
+export async function startWhatsApp(): Promise<void> {
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined as any }));
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatId, message }),
+  sock = makeWASocket({
+    version,
+    auth: state,
+    logger,
+    browser: ['SahaYak Helpdesk', 'Chrome', '1.0.0'],
+    syncFullHistory: false,
   });
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Green API error: ${text}`);
-  }
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect, qr } = update;
+
+    if (qr) {
+      latestQr = qr;
+      console.log('\n[WhatsApp] Scan this QR with WhatsApp → Linked Devices → Link a Device:\n');
+      qrcode.generate(qr, { small: true });
+      // Also write a scannable PNG next to the auth dir for easier onboarding.
+      const qrPng = path.join(AUTH_DIR, 'qr.png');
+      fs.mkdirSync(AUTH_DIR, { recursive: true });
+      QRCode.toFile(qrPng, qr, { width: 400, margin: 2 }).catch(() => {});
+    }
+
+    if (connection === 'open') {
+      isReady = true;
+      latestQr = null;
+      console.log('[WhatsApp] Connected ✅ (Baileys)');
+    }
+
+    if (connection === 'close') {
+      isReady = false;
+      const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
+      const loggedOut = statusCode === DisconnectReason.loggedOut;
+      console.log(`[WhatsApp] Connection closed (code ${statusCode}).${loggedOut ? ' Logged out — delete .baileys_auth and re-scan.' : ' Reconnecting…'}`);
+      if (!loggedOut) setTimeout(() => startWhatsApp().catch((e) => console.error('[WhatsApp] reconnect failed', e)), 3000);
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
+    // Lazy import avoids a load-time circular dependency (handler imports this module).
+    const { processIncomingWhatsApp } = await import('./whatsappHandler');
+
+    for (const m of messages as WAMessage[]) {
+      try {
+        if (!m.message || m.key.fromMe) continue;
+        const chatId = m.key.remoteJid || '';
+        if (!chatId || chatId === 'status@broadcast' || chatId.endsWith('@newsletter')) continue;
+
+        const isGroup = chatId.endsWith('@g.us');
+        const senderJid = isGroup ? m.key.participant || '' : chatId;
+        const senderPhone = digitsOf(senderJid);
+        const senderName = m.pushName || senderPhone;
+        if (senderPhone && senderName) contactNames.set(senderPhone, senderName);
+        console.log(`[WhatsApp] incoming jid=${chatId} sender=${senderName}`);
+
+        const imageMessage = m.message.imageMessage;
+        const text =
+          m.message.conversation ||
+          m.message.extendedTextMessage?.text ||
+          imageMessage?.caption ||
+          '';
+
+        pushRecent(chatId, {
+          type: 'incoming',
+          textMessage: text,
+          timestamp: Number(m.messageTimestamp) || Math.floor(Date.now() / 1000),
+          senderName,
+          isMedia: !!imageMessage,
+          mediaType: imageMessage ? 'imageMessage' : undefined,
+        });
+
+        if (imageMessage) {
+          const buf = (await downloadMediaMessage(m, 'buffer', {}, { logger, reuploadRequest: sock!.updateMediaMessage })) as Buffer;
+          await processIncomingWhatsApp({ chatId, senderPhone, senderName, imageBase64: buf.toString('base64') });
+        } else if (text) {
+          await processIncomingWhatsApp({ chatId, senderPhone, senderName, text });
+        }
+      } catch (err) {
+        console.error('[WhatsApp] incoming error:', err instanceof Error ? err.message : err);
+      }
+    }
+  });
 }

@@ -502,12 +502,21 @@ export interface ImageAnalysisResult {
 export async function analyzeWhatsAppImage(
   imageUrl: string,
   senderName: string,
-  _mimeType = 'image/jpeg'
+  mimeType = 'image/jpeg'
 ): Promise<ImageAnalysisResult> {
   const response = await fetch(imageUrl);
   if (!response.ok) throw new Error(`Failed to download image: ${response.status}`);
   const base64 = Buffer.from(await response.arrayBuffer()).toString('base64');
+  return analyzeWhatsAppImageBase64(base64, senderName, mimeType);
+}
 
+// Same as analyzeWhatsAppImage but takes the image bytes directly as base64 — used by
+// the Baileys client, which downloads WhatsApp media into a Buffer (no public URL).
+export async function analyzeWhatsAppImageBase64(
+  base64: string,
+  senderName: string,
+  _mimeType = 'image/jpeg'
+): Promise<ImageAnalysisResult> {
   const res = await fetch(`${OLLAMA_URL}/api/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

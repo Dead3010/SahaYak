@@ -37,6 +37,10 @@ playwright-report/
 test-results/
 coverage/
 
+# WhatsApp (Baileys) session — contains auth keys, never commit
+.baileys_auth/
+backend/.baileys_auth/
+
 # Python / ML
 __pycache__/
 *.pyc

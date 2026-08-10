@@ -21,6 +21,7 @@ import webhookRoutes from './routes/webhooks';
 import chatRoutes from './routes/chat';
 import knowledgeBaseRoutes from './routes/knowledgeBase';
 import { startGmailPoller } from './services/gmailPoller';
+import { startWhatsApp } from './services/whatsappService';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -55,6 +56,7 @@ Sentry.setupExpressErrorHandler(app);
 app.listen(PORT, () => {
   console.log(`HelpDesk API running on port ${PORT}`);
   startGmailPoller();
+  startWhatsApp().catch((e) => console.error('[WhatsApp] failed to start:', e instanceof Error ? e.message : e));
 });
 
 export default app;

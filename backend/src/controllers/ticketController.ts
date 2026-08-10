@@ -82,7 +82,22 @@ export async function triggerAutoResolve(ticketId: string) {
           .catch((e) => console.error(`[AutoResolve] email FAILED: ${e.message}`));
       }
     } else {
+      // Outside the knowledge base — don't fabricate an answer. Hand to a human AND
+      // send the customer a warm acknowledgement so they know it's registered.
       await assignTicketToHuman(ticketId);
+      const isWhatsApp = ticket.source === 'WHATSAPP';
+      const ackMessage = `🙏 Thank you for reaching out! Your query has been registered and Mishra sir will personally look into the matter and get back to you soon. We appreciate your patience. 😊`;
+      await prisma.reply.create({
+        data: { body: ackMessage, isAI: true, sentViaEmail: !isWhatsApp, sentViaWhatsApp: isWhatsApp, ticketId },
+      }).catch(() => {});
+      if (isWhatsApp && ticket.fromPhone) {
+        sendWhatsAppMessage(ticket.fromPhone, ackMessage)
+          .then(() => console.log(`[AutoResolve] acknowledgement sent to ${ticket.fromPhone}`))
+          .catch((e) => console.error(`[AutoResolve] ack FAILED: ${e.message}`));
+      } else {
+        sendEmail({ to: ticket.fromEmail, toName: ticket.fromName, subject: ticket.subject, body: ackMessage, replyToTicketId: ticketId })
+          .catch((e) => console.error(`[AutoResolve] ack email FAILED: ${e.message}`));
+      }
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
