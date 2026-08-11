@@ -4,8 +4,10 @@
 
 import { prisma } from '../lib/prisma';
 import { triggerAutoResolve } from '../controllers/ticketController';
-import { scorePriority, classifyTicket, isSupportQuery, classifyIntent, analyzeWhatsAppImageBase64 } from './aiService';
+import { scorePriority, classifyTicket, isSupportQuery, classifyIntent, analyzeWhatsAppImageBase64, autoResolveFromKB } from './aiService';
+import { getKbMarkdown } from './kbService';
 import { sendWhatsAppMessage, getContactName } from './whatsappService';
+import { isAutoReplyEnabled } from './settingsStore';
 import { Product } from '@prisma/client';
 
 function detectProduct(name: string): Product | null {
@@ -19,6 +21,10 @@ function detectProduct(name: string): Product | null {
 }
 
 const GREETINGS = /^(hi+|he+y+|hello+|hlo|helo|hola|namaste|namaskar|sup|yo|wassup|howdy|greetings|good\s*(morning|afternoon|evening|night)|hii+|hiii+)[\s!?.]*$/i;
+
+// Sent when a message isn't a real support query (too short, emoji-only, gibberish, or
+// casual chat) — so the customer is never left without a reply.
+const FALLBACK_ACK = `OK samajh gaya😁, I'll Notify Mishra sir and he'll reply you ASAP`;
 
 export interface IncomingWhatsApp {
   chatId: string;       // full jid, e.g. 12345@s.whatsapp.net or 12345@g.us
@@ -62,7 +68,7 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
 
       console.log(`[WhatsApp] Image ticket from ${senderName} (${senderPhone}): ${ticket.id}`);
 
-      sendWhatsAppMessage(chatId, analysis.whatsappReply).catch(() => {});
+      if (isAutoReplyEnabled()) sendWhatsAppMessage(chatId, analysis.whatsappReply).catch(() => {});
 
       classifyIntent(analysis.subject, analysis.body)
         .then((type) => prisma.ticket.update({ where: { id: ticket.id }, data: { type } }))
@@ -86,17 +92,25 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
   const text = (msg.text || '').trim();
   if (!text) return;
 
+  const autoReply = isAutoReplyEnabled();
+
   // Greetings — instant reply, no AI, no ticket.
   if (GREETINGS.test(text)) {
-    sendWhatsAppMessage(
-      chatId,
-      `👋 Hello ${senderName}! How can I help you today?\n\nPlease describe your support issue in detail and we'll get back to you shortly. 😊`
-    ).catch(() => {});
+    if (autoReply) {
+      sendWhatsAppMessage(
+        chatId,
+        `👋 Hello ${senderName}! How can I help you today?\n\nPlease describe your support issue in detail and we'll get back to you shortly. 😊`
+      ).catch(() => {});
+    }
     return;
   }
 
-  // Skip very short or single-word casual messages ("Ha", "Ok", "Cool").
-  if (text.length < 8 || /^[a-zA-Zऀ-ॿ]{1,6}[!?.]*$/.test(text)) return;
+  // Very short / single-word / emoji-only messages ("Ha", "Ok", "😁") aren't a real query,
+  // but still acknowledge so the customer knows it was seen and a human will follow up.
+  if (text.length < 8 || /^[a-zA-Zऀ-ॿ]{1,6}[!?.]*$/.test(text)) {
+    if (autoReply) sendWhatsAppMessage(chatId, FALLBACK_ACK).catch(() => {});
+    return;
+  }
 
   // If a ticket is still being worked on (NEW/PROCESSING/OPEN), this is a follow-up —
   // thread it onto that ticket as a customer reply instead of dropping it or spawning a
@@ -107,11 +121,27 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
     orderBy: { createdAt: 'desc' },
   });
   if (openTicket) {
+    // Record the customer's message on the existing ticket for agent context.
     await prisma.reply.create({
       data: { body: text, ticketId: openTicket.id, isAI: false, isInternal: false },
     });
     await prisma.ticket.update({ where: { id: openTicket.id }, data: { status: 'OPEN' } });
     console.log(`[WhatsApp] Threaded follow-up onto ticket ${openTicket.id} from ${senderName}`);
+
+    // Still reply so the customer is never left hanging: answer from the KB if we can,
+    // otherwise acknowledge and let the assigned human take it.
+    if (isAutoReplyEnabled()) {
+      let replyText = FALLBACK_ACK;
+      try {
+        const kb = await getKbMarkdown();
+        const result = await autoResolveFromKB(text, text, kb);
+        if (result.status === 'resolved') replyText = result.reply;
+      } catch { /* KB/AI unavailable — fall back to the acknowledgement */ }
+      await prisma.reply.create({
+        data: { body: replyText, ticketId: openTicket.id, isAI: true, sentViaWhatsApp: true },
+      }).catch(() => {});
+      sendWhatsAppMessage(chatId, replyText).catch(() => {});
+    }
     return;
   }
 
@@ -124,10 +154,7 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
     return;
   }
   if (!isSupport) {
-    sendWhatsAppMessage(
-      chatId,
-      `🙏 Hi ${senderName}! This channel is for customer support only.\n\nPlease describe your support issue and we'll be happy to help! 😊`
-    ).catch(() => {});
+    if (autoReply) sendWhatsAppMessage(chatId, FALLBACK_ACK).catch(() => {});
     return;
   }
 

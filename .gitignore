@@ -41,6 +41,10 @@ coverage/
 .baileys_auth/
 backend/.baileys_auth/
 
+# Runtime app settings (auto-reply toggle, etc.)
+.app-settings.json
+backend/.app-settings.json
+
 # Python / ML
 __pycache__/
 *.pyc

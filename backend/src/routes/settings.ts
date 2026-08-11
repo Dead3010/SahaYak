@@ -4,9 +4,27 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { scorePriority } from '../services/aiService';
 import { triggerAutoResolve } from '../controllers/ticketController';
+import { isAutoReplyEnabled, setAutoReplyEnabled } from '../services/settingsStore';
 import { Product } from '@prisma/client';
 
 const router = Router();
+
+// ── Auto-reply toggle ────────────────────────────────────────────────────────
+// Any authenticated user can read the current state; only admins can flip it.
+router.get('/auto-reply', authenticate, (_req: AuthRequest, res: Response) => {
+  res.json({ autoReply: isAutoReplyEnabled() });
+});
+
+router.put('/auto-reply', authenticate, requireAdmin, (req: AuthRequest, res: Response) => {
+  const { autoReply } = req.body;
+  if (typeof autoReply !== 'boolean') {
+    res.status(400).json({ error: 'autoReply (boolean) is required' });
+    return;
+  }
+  const settings = setAutoReplyEnabled(autoReply);
+  console.log(`[Settings] auto-reply turned ${settings.autoReply ? 'ON' : 'OFF'}`);
+  res.json({ autoReply: settings.autoReply });
+});
 
 // Best-effort: map the "interested in" text to one of our products
 function interestToProduct(interest?: string): Product | null {

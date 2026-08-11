@@ -60,6 +60,8 @@ export const api = {
 
   settings: {
     get: () => request<{ supportEmail: string; webhookPath: string }>('GET', '/settings'),
+    getAutoReply: () => request<{ autoReply: boolean }>('GET', '/settings/auto-reply'),
+    setAutoReply: (autoReply: boolean) => request<{ autoReply: boolean }>('PUT', '/settings/auto-reply', { autoReply }),
     demoInquiry: (data: { name: string; contact: string; email: string; org: string; interest: string }) =>
       request<{ ok: boolean }>('POST', '/settings/demo-inquiry', data),
     reportIssue: (data: { name: string; email: string; message: string }) =>

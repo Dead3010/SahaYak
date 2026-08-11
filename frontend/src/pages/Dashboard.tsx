@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, TrendingUp, Bot, MessageSquare, CheckCircle2, Zap } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, TrendingUp, Bot, MessageSquare, CheckCircle2, Zap, Power } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../hooks/useAuth';
 import { StatusBadge } from '../components/StatusBadge';
 
 const cardShadow = '0 2px 8px rgba(0,0,0,0.06), 0 8px 24px rgba(0,0,0,0.08)';
@@ -12,9 +13,22 @@ const cardStyle = {
 };
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const { data: stats, isLoading: loading } = useQuery({
     queryKey: ['tickets', 'stats'],
     queryFn: () => api.tickets.stats(),
+  });
+
+  const { data: autoReplyData } = useQuery({
+    queryKey: ['settings', 'auto-reply'],
+    queryFn: () => api.settings.getAutoReply(),
+  });
+  const autoReply = autoReplyData?.autoReply ?? true;
+
+  const toggleAutoReply = useMutation({
+    mutationFn: (next: boolean) => api.settings.setAutoReply(next),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings', 'auto-reply'] }),
   });
 
   if (loading) {
@@ -35,16 +49,34 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold" style={{ color: '#0f172a', letterSpacing: '-0.02em' }}>Dashboard</h1>
           <p className="text-sm mt-1" style={{ color: '#64748b' }}>Overview of your support operations</p>
         </div>
-        <div
-          className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-lg"
-          style={{
-            backgroundColor: '#eff6ff',
-            border: '1px solid #bfdbfe',
-            color: '#1e3a8a',
-          }}
-        >
-          <TrendingUp className="w-3.5 h-3.5" />
-          Live data
+        <div className="flex items-center gap-2.5">
+          {user?.role === 'ADMIN' && (
+            <button
+              onClick={() => toggleAutoReply.mutate(!autoReply)}
+              disabled={toggleAutoReply.isPending}
+              title={autoReply ? 'AI is auto-replying to customers. Click to turn OFF.' : 'Auto-reply is OFF — messages go to agents. Click to turn ON.'}
+              className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-lg transition disabled:opacity-60"
+              style={{
+                backgroundColor: autoReply ? '#ecfdf5' : '#fef2f2',
+                border: `1px solid ${autoReply ? '#a7f3d0' : '#fecaca'}`,
+                color: autoReply ? '#065f46' : '#991b1b',
+              }}
+            >
+              <Power className="w-3.5 h-3.5" />
+              Auto-Reply: {autoReply ? 'ON' : 'OFF'}
+            </button>
+          )}
+          <div
+            className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-lg"
+            style={{
+              backgroundColor: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              color: '#1e3a8a',
+            }}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            Live data
+          </div>
         </div>
       </div>
 

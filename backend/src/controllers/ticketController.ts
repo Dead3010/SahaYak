@@ -3,6 +3,7 @@ import { TicketStatus, TicketCategory, TicketPriority, TicketType } from '@prism
 import { AuthRequest } from '../middleware/auth';
 import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, classifyIntent, parseAIError } from '../services/aiService';
 import { getKbMarkdown, getKbEntries } from '../services/kbService';
+import { isAutoReplyEnabled } from '../services/settingsStore';
 import { sendEmail } from '../services/emailService';
 import { sendWhatsAppMessage, getChatHistory, getContactName } from '../services/whatsappService';
 import { prisma } from '../lib/prisma';
@@ -59,6 +60,13 @@ async function assignTicketToHuman(ticketId: string, escalationReason?: string) 
 export async function triggerAutoResolve(ticketId: string) {
   try {
     console.log(`[AutoResolve] START ticket=${ticketId}`);
+    // Global kill-switch: when auto-reply is OFF we never message the customer —
+    // just route the ticket to a human so an agent handles it manually.
+    if (!isAutoReplyEnabled()) {
+      console.log(`[AutoResolve] auto-reply is OFF — routing ticket=${ticketId} to a human`);
+      await assignTicketToHuman(ticketId);
+      return;
+    }
     await prisma.ticket.update({ where: { id: ticketId }, data: { status: 'PROCESSING' } });
     const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) { console.log(`[AutoResolve] ticket not found`); return; }
@@ -137,6 +145,13 @@ export async function handleEmailFollowUp(ticketId: string, customerMessage: str
         ).catch(() => {});
       }
       console.log(`[FollowUp] ticket=${ticketId} already with human agent — re-opened`);
+      return;
+    }
+
+    // Auto-reply OFF → don't let the AI respond; hand the follow-up to a human.
+    if (!isAutoReplyEnabled()) {
+      console.log(`[FollowUp] auto-reply is OFF — routing ticket=${ticketId} to a human`);
+      await assignTicketToHuman(ticketId);
       return;
     }
 
