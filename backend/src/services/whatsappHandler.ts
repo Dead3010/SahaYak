@@ -22,10 +22,6 @@ function detectProduct(name: string): Product | null {
 
 const GREETINGS = /^(hi+|he+y+|hello+|hlo|helo|hola|namaste|namaskar|sup|yo|wassup|howdy|greetings|good\s*(morning|afternoon|evening|night)|hii+|hiii+)[\s!?.]*$/i;
 
-// Sent when a message isn't a real support query (too short, emoji-only, gibberish, or
-// casual chat) — so the customer is never left without a reply.
-const FALLBACK_ACK = `OK samajh gaya😁, I'll Notify Mishra sir and he'll reply you ASAP`;
-
 export interface IncomingWhatsApp {
   chatId: string;       // full jid, e.g. 12345@s.whatsapp.net or 12345@g.us
   senderPhone: string;  // digits of the individual sender
@@ -105,12 +101,8 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
     return;
   }
 
-  // Very short / single-word / emoji-only messages ("Ha", "Ok", "😁") aren't a real query,
-  // but still acknowledge so the customer knows it was seen and a human will follow up.
-  if (text.length < 8 || /^[a-zA-Zऀ-ॿ]{1,6}[!?.]*$/.test(text)) {
-    if (autoReply) sendWhatsAppMessage(chatId, FALLBACK_ACK).catch(() => {});
-    return;
-  }
+  // Very short / single-word / emoji-only messages ("Ha", "Ok", "😁") aren't a real query — ignore.
+  if (text.length < 8 || /^[a-zA-Zऀ-ॿ]{1,6}[!?.]*$/.test(text)) return;
 
   // If a ticket is still being worked on (NEW/PROCESSING/OPEN), this is a follow-up —
   // thread it onto that ticket as a customer reply instead of dropping it or spawning a
@@ -128,19 +120,18 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
     await prisma.ticket.update({ where: { id: openTicket.id }, data: { status: 'OPEN' } });
     console.log(`[WhatsApp] Threaded follow-up onto ticket ${openTicket.id} from ${senderName}`);
 
-    // Still reply so the customer is never left hanging: answer from the KB if we can,
-    // otherwise acknowledge and let the assigned human take it.
+    // If the KB can answer this follow-up, reply; otherwise leave it for the assigned human.
     if (isAutoReplyEnabled()) {
-      let replyText = FALLBACK_ACK;
       try {
         const kb = await getKbMarkdown();
         const result = await autoResolveFromKB(text, text, kb);
-        if (result.status === 'resolved') replyText = result.reply;
-      } catch { /* KB/AI unavailable — fall back to the acknowledgement */ }
-      await prisma.reply.create({
-        data: { body: replyText, ticketId: openTicket.id, isAI: true, sentViaWhatsApp: true },
-      }).catch(() => {});
-      sendWhatsAppMessage(chatId, replyText).catch(() => {});
+        if (result.status === 'resolved') {
+          await prisma.reply.create({
+            data: { body: result.reply, ticketId: openTicket.id, isAI: true, sentViaWhatsApp: true },
+          }).catch(() => {});
+          sendWhatsAppMessage(chatId, result.reply).catch(() => {});
+        }
+      } catch { /* KB/AI unavailable — leave it for the assigned human */ }
     }
     return;
   }
@@ -153,10 +144,7 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
     console.log(`[WhatsApp] AI unavailable — skipping message from ${senderName}`);
     return;
   }
-  if (!isSupport) {
-    if (autoReply) sendWhatsAppMessage(chatId, FALLBACK_ACK).catch(() => {});
-    return;
-  }
+  if (!isSupport) return;
 
   let groupProduct: Product | null = null;
   if (isGroup) {

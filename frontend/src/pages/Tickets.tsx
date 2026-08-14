@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Search, SlidersHorizontal, Inbox, Plus, CalendarDays, Bot, UserCircle, BarChart3, Clock, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
+import { Search, SlidersHorizontal, Inbox, Plus, CalendarDays, UserCircle, BarChart3, Clock, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
 import { Ticket } from '../types';
 import { StatusBadge, CategoryBadge, PriorityBadge, ProductBadge, TypeBadge } from '../components/StatusBadge';
@@ -422,8 +422,8 @@ export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets
                   {/* Assigned To */}
                   <td className="py-4 px-3 w-48">
                     {ticket.aiResolved && !ticket.assignedTo ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: '#065f46' }}>
-                        <Bot className="w-3 h-3" /> AI
+                      <span className="inline-flex items-center text-xs font-semibold" style={{ color: '#475569' }}>
+                        AI
                       </span>
                     ) : ticket.assignedTo || ticket.team ? (
                       <div className="flex flex-col gap-0.5">
@@ -444,12 +444,12 @@ export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets
 
                   {/* Category */}
                   <td className="py-4 px-3 w-32">
-                    <CategoryBadge category={ticket.category} />
+                    <CategoryBadge category={ticket.category} muted />
                   </td>
 
                   {/* Status */}
                   <td className="py-4 px-3 pr-5 w-36">
-                    <StatusBadge status={ticket.status} />
+                    <StatusBadge status={ticket.status} muted />
                   </td>
                 </tr>
               ))}

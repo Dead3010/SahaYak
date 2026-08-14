@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Headphones, Inbox, Users, Zap, BarChart2, ArrowRight, CheckCircle,
   Clock, ShieldCheck, Globe, Layers,
   MessageCircle, ImageIcon, Mic, Languages, Bot, Filter,
+  Power, BookOpen, Server, XCircle,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../lib/api';
@@ -23,7 +24,7 @@ const features = [
   {
     icon: MessageCircle,
     title: 'WhatsApp Integration',
-    desc: 'Receive WhatsApp messages as tickets. View full chat history and reply directly from the ticket — no switching apps.',
+    desc: 'Turn WhatsApp into a full support channel — messages, images, and group chats arrive as tickets with complete chat history. The AI auto-replies, and your agents respond right from the ticket, no app switching. Available exclusively on the Yearly plan.',
   },
   {
     icon: ImageIcon,
@@ -46,6 +47,21 @@ const features = [
     desc: 'Tickets in Hindi, Arabic, or any language? Auto-detected and translated to English so your team never misses context.',
   },
   {
+    icon: Power,
+    title: 'Auto-Reply Control',
+    desc: 'Turn AI auto-replies on or off anytime from your dashboard. Full control over when AI responds and when your team takes over.',
+  },
+  {
+    icon: BookOpen,
+    title: 'Knowledge-Grounded Replies',
+    desc: 'The AI answers strictly from your Knowledge Base — it never makes things up. Anything outside it is acknowledged and routed to the right agent.',
+  },
+  {
+    icon: Server,
+    title: 'Private On-Premise AI',
+    desc: 'All AI runs on your own local model — no external API keys, no rate limits, and your customers\' data never leaves your servers.',
+  },
+  {
     icon: Users,
     title: 'Team Collaboration',
     desc: 'Assign tickets, leave internal notes, and keep your whole team aligned on every issue.',
@@ -64,50 +80,98 @@ const highlights = [
   'Auto language detection',
   'Role-based access control',
   'Smart ticket deduplication',
+  'One-click auto-reply toggle',
+  'Private on-device AI',
+  'Knowledge-grounded answers',
 ];
 
 const advantages = [
   {
     icon: Clock,
     title: 'Faster Resolution Times',
-    desc: 'Smart ticket routing and AI suggestions cut average resolution time by up to 40%, so customers get answers before frustration sets in.',
+    desc: 'Smart routing and AI suggestions cut resolution time by up to 40%.',
   },
   {
     icon: MessageCircle,
     title: 'WhatsApp-Native Support',
-    desc: 'Full WhatsApp chat history visible inside every ticket. Group messages, images, and replies — all in one place, no app switching.',
+    desc: 'Full WhatsApp chat history inside every ticket — no app switching.',
   },
   {
     icon: Bot,
     title: 'Auto-Resolve with AI',
-    desc: 'AI matches incoming tickets to your Knowledge Base and resolves them automatically — before an agent even opens the dashboard.',
+    desc: 'AI matches tickets to your Knowledge Base and resolves them automatically.',
+  },
+  {
+    icon: Power,
+    title: 'AI On/Off in One Click',
+    desc: 'One switch turns AI auto-replies on or off anytime.',
+  },
+  {
+    icon: BookOpen,
+    title: 'Answers You Can Trust',
+    desc: 'AI answers only from your Knowledge Base — no hallucinations.',
+  },
+  {
+    icon: Server,
+    title: 'Runs Fully On Your Servers',
+    desc: 'Runs locally — no API keys, no limits, fully private.',
   },
   {
     icon: ImageIcon,
     title: 'Visual Issue Understanding',
-    desc: 'Customers who can\'t type their problem can send a photo. Gemini AI reads the image and creates a detailed ticket with probable cause and fix.',
+    desc: 'Customers send a photo; vision AI turns it into a detailed ticket.',
   },
   {
     icon: Filter,
     title: 'Smart Deduplication',
-    desc: 'No duplicate tickets from the same user. System tracks active tickets and prevents spam — clean queue, less noise for your team.',
+    desc: 'Tracks active tickets to block duplicates and spam.',
   },
   {
     icon: ShieldCheck,
     title: 'Full Audit Trail',
-    desc: 'Every action is logged. Know who changed what and when — invaluable for compliance, quality reviews, and accountability.',
+    desc: 'Every action logged — know who changed what and when.',
   },
   {
     icon: Layers,
     title: 'Role-Based Access',
-    desc: 'Agents see what they need, admins control everything. Granular permissions keep your data secure and your team focused.',
+    desc: 'Granular permissions: agents see what they need, admins control all.',
   },
   {
     icon: Globe,
     title: 'Multilingual Support',
-    desc: 'Auto-detects ticket language and translates to English instantly. Support customers in Hindi, Arabic, or any language — effortlessly.',
+    desc: 'Auto-detects and translates any language to English instantly.',
   },
 ];
+
+function AdvantageCard({ icon: Icon, title, desc }: { icon: ElementType; title: string; desc: string }) {
+  return (
+    <div
+      className="flex flex-col h-full gap-3.5 p-5 rounded-2xl transition-all duration-200"
+      style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 1px 2px rgba(15,23,42,0.04)' }}
+      onMouseEnter={(e) => {
+        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 12px 28px rgba(30,58,138,0.12)';
+        (e.currentTarget as HTMLDivElement).style.transform = 'translateY(-3px)';
+        (e.currentTarget as HTMLDivElement).style.borderColor = '#bfdbfe';
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 1px 2px rgba(15,23,42,0.04)';
+        (e.currentTarget as HTMLDivElement).style.transform = 'translateY(0)';
+        (e.currentTarget as HTMLDivElement).style.borderColor = '#e2e8f0';
+      }}
+    >
+      <div
+        className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+        style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)', boxShadow: '0 4px 12px rgba(30,58,138,0.25)' }}
+      >
+        <Icon className="w-5 h-5 text-white" />
+      </div>
+      <div>
+        <p className="font-semibold text-[15px] mb-1" style={{ color: '#0f172a' }}>{title}</p>
+        <p className="text-[13px] leading-relaxed" style={{ color: '#64748b' }}>{desc}</p>
+      </div>
+    </div>
+  );
+}
 
 const navLinks = [
   { label: 'Home', id: 'home' },
@@ -140,6 +204,61 @@ function scrollToSection(id: string) {
   }
 
   requestAnimationFrame(step);
+}
+
+// Scroll-reveal wrapper: fades + slides its children in when they enter the viewport
+function Reveal({
+  children,
+  delay = 0,
+  className,
+  from = 'up',
+  duration = 700,
+}: {
+  children: ReactNode;
+  delay?: number;
+  className?: string;
+  from?: 'up' | 'left' | 'right';
+  duration?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setShown(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          setShown(true);
+          obs.unobserve(el);
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  const hidden =
+    from === 'left' ? 'translateX(-48px)' : from === 'right' ? 'translateX(48px)' : 'translateY(28px)';
+
+  return (
+    <div
+      ref={ref}
+      className={className}
+      style={{
+        opacity: shown ? 1 : 0,
+        transform: shown ? 'none' : hidden,
+        transition: `opacity ${duration}ms ease ${delay}ms, transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`,
+      }}
+    >
+      {children}
+    </div>
+  );
 }
 
 export default function Landing() {
@@ -210,7 +329,7 @@ export default function Landing() {
               key={label}
               onClick={() => scrollToSection(id)}
               className="px-5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-150 cursor-pointer"
-              style={{ color: '#475569', border: '1.5px solid #e2e8f0' }}
+              style={{ color: '#475569', border: '1.5px solid #3b82f6' }}
               onMouseEnter={(e) => {
                 (e.currentTarget as HTMLButtonElement).style.color = '#1e3a8a';
                 (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#eff6ff';
@@ -219,7 +338,7 @@ export default function Landing() {
               onMouseLeave={(e) => {
                 (e.currentTarget as HTMLButtonElement).style.color = '#475569';
                 (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent';
-                (e.currentTarget as HTMLButtonElement).style.borderColor = '#e2e8f0';
+                (e.currentTarget as HTMLButtonElement).style.borderColor = '#3b82f6';
               }}
             >
               {label}
@@ -257,7 +376,7 @@ export default function Landing() {
       <section id="home" className="flex-1 px-6 md:px-12 pt-32 pb-20">
         <div className="max-w-6xl mx-auto flex flex-col lg:flex-row items-center gap-12">
           {/* Text side */}
-          <div className="flex-1 text-left">
+          <Reveal className="flex-1 text-left">
             <div
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider mb-6"
               style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
@@ -312,37 +431,44 @@ export default function Landing() {
                 </div>
               ))}
             </div>
-          </div>
+          </Reveal>
 
           {/* Image side */}
-          <div className="flex-shrink-0 lg:w-[420px] flex items-center justify-center">
+          <Reveal className="flex-shrink-0 lg:w-[420px] flex items-center justify-center" from="right" delay={200} duration={900}>
             <img
               src="/images/support-agent-1.png"
               alt="Support agent illustration"
               className="w-full max-w-sm lg:max-w-full rounded-2xl"
               style={{ filter: 'drop-shadow(0 8px 32px rgba(30,58,138,0.15))' }}
             />
-          </div>
+          </Reveal>
         </div>
       </section>
 
       {/* Features */}
       <section className="px-6 md:px-12 py-20" style={{ backgroundColor: '#ffffff', borderTop: '1px solid #e2e8f0' }}>
         <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-12">
+          <Reveal className="text-center mb-12">
             <h2 className="text-3xl font-bold mb-3" style={{ color: '#0f172a', letterSpacing: '-0.02em' }}>
               Everything your team needs
             </h2>
             <p className="text-base" style={{ color: '#64748b' }}>
               Purpose-built tools to keep support fast, organized, and professional.
             </p>
-          </div>
+          </Reveal>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-4">
-            {features.map(({ icon: Icon, title, desc }) => (
+            {features.map(({ icon: Icon, title, desc }, i) => {
+              const tipPos =
+                i === 3
+                  ? 'bottom-full left-1/2 -translate-x-1/2 mb-3 translate-y-2 group-hover:translate-y-0'
+                  : i === 7
+                  ? 'top-full left-1/2 -translate-x-1/2 mt-3 -translate-y-2 group-hover:translate-y-0'
+                  : 'left-full top-1/2 -translate-y-1/2 ml-3 translate-x-2 group-hover:translate-x-0';
+              return (
+              <Reveal key={title} className="h-full" delay={(i % 4) * 70}>
               <div
-                key={title}
-                className="flex flex-col gap-3.5 p-6 rounded-xl transition-all duration-200"
+                className="group relative flex h-full items-center gap-3 p-4 rounded-xl transition-all duration-200"
                 style={{
                   backgroundColor: '#f8fafc',
                   border: '1px solid #e2e8f0',
@@ -351,104 +477,102 @@ export default function Landing() {
                   (e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 16px rgba(30,58,138,0.10)';
                   (e.currentTarget as HTMLDivElement).style.transform = 'translateY(-2px)';
                   (e.currentTarget as HTMLDivElement).style.borderColor = '#bfdbfe';
+                  (e.currentTarget as HTMLDivElement).style.zIndex = '30';
                 }}
                 onMouseLeave={(e) => {
                   (e.currentTarget as HTMLDivElement).style.boxShadow = 'none';
                   (e.currentTarget as HTMLDivElement).style.transform = 'translateY(0)';
                   (e.currentTarget as HTMLDivElement).style.borderColor = '#e2e8f0';
+                  (e.currentTarget as HTMLDivElement).style.zIndex = '';
                 }}
               >
                 <div
-                  className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
                   style={{ backgroundColor: 'rgba(30,58,138,0.08)' }}
                 >
-                  <Icon className="w-5 h-5" style={{ color: '#1e3a8a' }} />
+                  <Icon className="w-4 h-4" style={{ color: '#1e3a8a' }} />
                 </div>
-                <div>
-                  <p className="font-semibold text-sm mb-1" style={{ color: '#0f172a' }}>{title}</p>
-                  <p className="text-xs leading-relaxed" style={{ color: '#64748b' }}>{desc}</p>
+                <p className="font-semibold text-sm" style={{ color: '#0f172a' }}>{title}</p>
+
+                {/* Hover tooltip with description — slides in on the right */}
+                <div
+                  className={`pointer-events-none absolute z-20 w-56 rounded-lg p-3 opacity-0 group-hover:opacity-100 transition-all duration-500 ease-out ${tipPos}`}
+                  style={{ backgroundColor: '#ffffff', border: '1px solid #bfdbfe', boxShadow: '0 8px 24px rgba(30,58,138,0.15)' }}
+                >
+                  <p className="text-xs leading-relaxed" style={{ color: '#475569' }}>{desc}</p>
                 </div>
               </div>
-            ))}
+              </Reveal>
+              );
+            })}
           </div>
         </div>
       </section>
 
       {/* About — split layout with second image */}
-      <section id="about" className="px-6 md:px-12 py-20" style={{ backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+      <section id="about" className="px-6 md:px-12 py-20" style={{ backgroundColor: '#dbeafe', borderTop: '1px solid #e2e8f0' }}>
         <div className="max-w-6xl mx-auto">
-          <div className="flex flex-col lg:flex-row items-center gap-14">
-
-            {/* Image side */}
-            <div className="flex-shrink-0 lg:w-[360px] flex items-center justify-center">
-              <img
-                src="/images/support-agent-2.png"
-                alt="Customer support illustration"
-                className="w-full max-w-xs lg:max-w-full rounded-2xl"
-                style={{
-                  filter: 'drop-shadow(0 8px 32px rgba(30,58,138,0.18))',
-                  imageRendering: '-webkit-optimize-contrast',
-                  transform: 'translateZ(0)',
-                  WebkitBackfaceVisibility: 'hidden',
-                }}
-              />
-            </div>
-
-            {/* Text + grid side */}
-            <div className="flex-1">
+          {/* Hero: intro text + illustration */}
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-12 items-center mb-16">
+            <Reveal>
               <div
                 className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider mb-5"
                 style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
               >
                 About SahaYak AI
               </div>
-              <h2 className="text-3xl font-bold mb-3" style={{ color: '#0f172a', letterSpacing: '-0.02em' }}>
+              <h2 className="text-3xl md:text-4xl font-bold mb-4" style={{ color: '#0f172a', letterSpacing: '-0.02em' }}>
                 Why SahaYak AI?
               </h2>
-              <p className="text-base mb-8" style={{ color: '#64748b' }}>
-                We built SahaYak AI because great support deserves great tools. Here's what sets us apart.
+              <p className="text-base leading-relaxed max-w-md" style={{ color: '#475569' }}>
+                We built SahaYak AI because great support deserves great tools.
+                Every feature below is designed to make your team faster, sharper, and more human.
               </p>
+            </Reveal>
+            <Reveal className="flex justify-center lg:justify-end" delay={150}>
+              <img
+                src="/images/support-agent-2.png"
+                alt="Customer support illustration"
+                className="w-full max-w-sm rounded-2xl"
+                style={{
+                  filter: 'drop-shadow(0 12px 40px rgba(30,58,138,0.20))',
+                  imageRendering: '-webkit-optimize-contrast',
+                  transform: 'translateZ(0)',
+                  WebkitBackfaceVisibility: 'hidden',
+                }}
+              />
+            </Reveal>
+          </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                {advantages.map(({ icon: Icon, title, desc }) => (
-                  <div
-                    key={title}
-                    className="flex gap-3 p-5 rounded-xl transition-all duration-200"
-                    style={{
-                      backgroundColor: '#ffffff',
-                      border: '1px solid #e2e8f0',
-                    }}
-                    onMouseEnter={(e) => {
-                      (e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 14px rgba(30,58,138,0.08)';
-                      (e.currentTarget as HTMLDivElement).style.borderColor = '#bfdbfe';
-                    }}
-                    onMouseLeave={(e) => {
-                      (e.currentTarget as HTMLDivElement).style.boxShadow = 'none';
-                      (e.currentTarget as HTMLDivElement).style.borderColor = '#e2e8f0';
-                    }}
-                  >
-                    <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
-                      style={{ backgroundColor: 'rgba(30,58,138,0.08)' }}
-                    >
-                      <Icon className="w-4 h-4" style={{ color: '#1e3a8a' }} />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-sm mb-1" style={{ color: '#0f172a' }}>{title}</p>
-                      <p className="text-xs leading-relaxed" style={{ color: '#64748b' }}>{desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {/* Advantage cards — clean uniform grid */}
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {advantages.map((a, i) => (
+              <Reveal key={a.title} className="h-full" delay={(i % 3) * 80}>
+                <AdvantageCard {...a} />
+              </Reveal>
+            ))}
           </div>
         </div>
       </section>
 
       {/* Pricing */}
       <section id="pricing" className="px-6 md:px-12 py-20" style={{ backgroundColor: '#ffffff', borderTop: '1px solid #e2e8f0' }}>
-        <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-12">
+        <div className="max-w-4xl mx-auto relative">
+          <img
+            src="/images/robot.png"
+            alt=""
+            aria-hidden="true"
+            className="hidden xl:block absolute -left-44 top-[75%] -translate-y-1/2 w-36 pointer-events-none select-none"
+            style={{ filter: 'drop-shadow(0 8px 24px rgba(30,58,138,0.18))' }}
+          />
+          <img
+            src="/images/robot2.png"
+            alt=""
+            aria-hidden="true"
+            className="hidden xl:block absolute -right-64 top-[70%] -translate-y-1/2 w-64 pointer-events-none select-none"
+            style={{ filter: 'drop-shadow(0 8px 24px rgba(30,58,138,0.18))' }}
+          />
+          <Reveal className="text-center mb-12">
             <div
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider mb-5"
               style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
@@ -461,9 +585,9 @@ export default function Landing() {
             <p className="text-base" style={{ color: '#64748b' }}>
               No hidden fees. Pick the plan that fits your team.
             </p>
-          </div>
+          </Reveal>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+          <Reveal className="grid grid-cols-1 md:grid-cols-2 gap-7">
             {/* Monthly Plan */}
             <div
               className="flex flex-col rounded-xl p-8 transition-all duration-200"
@@ -482,12 +606,22 @@ export default function Landing() {
                 Full access to all features. Cancel anytime with no penalty.
               </p>
               <ul className="space-y-3 mb-8 flex-1">
-                {['Unlimited tickets', 'AI routing & suggestions', 'Analytics dashboard', 'Email integration', 'Priority support'].map((f) => (
+                {['AI routing & suggestions', 'Analytics dashboard', 'Email integration', 'Priority support'].map((f) => (
                   <li key={f} className="flex items-center gap-2 text-sm" style={{ color: '#374151' }}>
                     <CheckCircle className="w-4 h-4 shrink-0" style={{ color: '#1d4ed8' }} />
                     {f}
                   </li>
                 ))}
+                <li className="flex items-center gap-2 text-sm" style={{ color: '#94a3b8' }}>
+                  <XCircle className="w-4 h-4 shrink-0" style={{ color: '#cbd5e1' }} />
+                  <span className="line-through">WhatsApp integration</span>
+                  <span className="text-[10px] font-semibold" style={{ color: '#94a3b8' }}>(Yearly only)</span>
+                </li>
+                <li className="flex items-center gap-2 text-sm" style={{ color: '#94a3b8' }}>
+                  <XCircle className="w-4 h-4 shrink-0" style={{ color: '#cbd5e1' }} />
+                  <span className="line-through">AI chatbot assistant</span>
+                  <span className="text-[10px] font-semibold" style={{ color: '#94a3b8' }}>(Yearly only)</span>
+                </li>
               </ul>
               <button
                 onClick={() => { setForm((f) => ({ ...f, interest: 'Monthly Plan' })); setDemoOpen(true); }}
@@ -518,12 +652,16 @@ export default function Landing() {
                 boxShadow: '0 8px 32px rgba(30,58,138,0.30)',
               }}
             >
-              {/* Badge */}
-              <div
-                className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold"
-                style={{ backgroundColor: '#0ea5e9', color: 'white' }}
-              >
-                Save 20%
+              {/* Price-tag badge (top-right corner) */}
+              <div className="absolute -top-3 -right-4 rotate-12 z-10">
+                <div
+                  className="relative flex items-center pl-5 pr-3.5 py-1 text-xs font-bold text-white shadow-lg"
+                  style={{ backgroundColor: '#0ea5e9', clipPath: 'polygon(16% 0, 100% 0, 100% 100%, 16% 100%, 0 50%)' }}
+                >
+                  {/* tag hole */}
+                  <span className="absolute left-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white" />
+                  Save 20%
+                </div>
               </div>
 
               <p className="text-xs font-semibold uppercase tracking-widest mb-4" style={{ color: 'rgba(255,255,255,0.60)' }}>Yearly Plan</p>
@@ -535,6 +673,16 @@ export default function Landing() {
                 Billed annually. Best value for committed teams who want to scale.
               </p>
               <ul className="space-y-3 mb-8 flex-1">
+                <li className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <MessageCircle className="w-4 h-4 shrink-0" style={{ color: '#0ea5e9' }} />
+                  WhatsApp integration
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: '#0ea5e9', color: 'white' }}>EXCLUSIVE</span>
+                </li>
+                <li className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <Bot className="w-4 h-4 shrink-0" style={{ color: '#0ea5e9' }} />
+                  AI chatbot assistant
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: '#0ea5e9', color: 'white' }}>EXCLUSIVE</span>
+                </li>
                 {['Everything in Monthly', 'Priority onboarding', 'Dedicated account manager', 'Advanced reports', 'SLA guarantees'].map((f) => (
                   <li key={f} className="flex items-center gap-2 text-sm text-white">
                     <CheckCircle className="w-4 h-4 shrink-0" style={{ color: '#0ea5e9' }} />
@@ -561,7 +709,7 @@ export default function Landing() {
                 Get Yearly Plan
               </button>
             </div>
-          </div>
+          </Reveal>
 
           <p className="text-center text-base font-semibold mt-8" style={{ color: '#374151' }}>
             Your competitors are already using this CRM — don't get left behind.
@@ -581,6 +729,7 @@ export default function Landing() {
           <div className="absolute -top-8 -left-12 w-40 h-40 rounded-full pointer-events-none" style={{ backgroundColor: 'rgba(14,165,233,0.08)' }} />
           <div className="absolute -bottom-8 -right-12 w-32 h-32 rounded-full pointer-events-none" style={{ backgroundColor: 'rgba(255,255,255,0.04)' }} />
 
+          <Reveal>
           <h2 className="relative text-3xl md:text-4xl font-bold text-white mb-3 leading-tight" style={{ letterSpacing: '-0.02em' }}>
             Book your FREE Demo Now
           </h2>
@@ -607,6 +756,7 @@ export default function Landing() {
             Book a Free Demo
             <ArrowRight className="w-4 h-4" />
           </button>
+          </Reveal>
         </div>
       </section>
 
@@ -614,6 +764,7 @@ export default function Landing() {
       {/* Contact Us */}
       <section id="contact" className="px-6 md:px-12 py-16" style={{ backgroundColor: '#ffffff', borderTop: '1px solid #e2e8f0' }}>
         <div className="max-w-4xl mx-auto text-center">
+          <Reveal>
           <div
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider mb-5"
             style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
@@ -626,6 +777,7 @@ export default function Landing() {
           <p className="text-base mb-10" style={{ color: '#64748b' }}>
             Have doubts or queries? Reach out directly — we're happy to help.
           </p>
+          </Reveal>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
             {/* Name card */}

@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Sparkles, FileText, MessageSquarePlus, Bot, Mail, Trash2, Pencil, SlidersHorizontal, X, Lock, Mic, MicOff, MessageCircle, RefreshCw, Send, Paperclip } from 'lucide-react';
 import { api } from '../lib/api';
-import { StatusBadge, CategoryBadge, PriorityBadge, ProductBadge, TypeBadge } from '../components/StatusBadge';
+import { StatusBadge, CategoryBadge, ProductBadge } from '../components/StatusBadge';
 import { TICKET_STATUSES, TICKET_CATEGORIES, TICKET_TYPES, formatStatus, formatCategory, formatType } from '../lib/constants';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -291,19 +291,12 @@ export default function TicketDetail() {
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                {ticket.aiResolved && (
-                  <Badge className="text-[10px] h-5 px-2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold flex items-center gap-1">
-                    <Bot className="w-3 h-3" /> Auto-resolved
-                  </Badge>
-                )}
                 {ticket.detectedLanguage && ticket.detectedLanguage !== 'en' && (
                   <Badge className="text-[10px] h-5 px-2 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">
                     🌐 {ticket.detectedLanguageName}
                   </Badge>
                 )}
-                {ticket.type && <TypeBadge type={ticket.type} />}
                 {ticket.product && <ProductBadge product={ticket.product} />}
-                <PriorityBadge priority={ticket.priority} />
                 <CategoryBadge category={ticket.category} />
                 <StatusBadge status={ticket.status} />
               </div>

@@ -1,7 +1,7 @@
 import { TicketStatus, TicketCategory, TicketPriority, TicketType, Product } from '../types';
 import { formatStatus } from '@/lib/constants';
 
-export function StatusBadge({ status }: { status: TicketStatus }) {
+export function StatusBadge({ status, muted = false }: { status: TicketStatus; muted?: boolean }) {
   const colors: Record<TicketStatus, string> = {
     NEW:        '#1e40af',
     PROCESSING: '#92400e',
@@ -10,7 +10,7 @@ export function StatusBadge({ status }: { status: TicketStatus }) {
     CLOSED:     '#3730a3',
   };
   return (
-    <span className="text-sm font-semibold" style={{ color: colors[status] }}>
+    <span className="text-sm font-semibold" style={{ color: muted ? '#475569' : colors[status] }}>
       {formatStatus(status)}
     </span>
   );
@@ -51,7 +51,7 @@ export function PriorityBadge({ priority, compact = false }: { priority: TicketP
   );
 }
 
-export function CategoryBadge({ category }: { category: TicketCategory }) {
+export function CategoryBadge({ category, muted = false }: { category: TicketCategory; muted?: boolean }) {
   const colors: Record<TicketCategory, string> = {
     GENERAL_QUESTION:   '#1e40af',
     TECHNICAL_QUESTION: '#5b21b6',
@@ -63,7 +63,7 @@ export function CategoryBadge({ category }: { category: TicketCategory }) {
     REFUND_REQUEST:     'Refund',
   };
   return (
-    <span className="text-sm font-semibold" style={{ color: colors[category] }}>
+    <span className="text-sm font-semibold" style={{ color: muted ? '#475569' : colors[category] }}>
       {labels[category]}
     </span>
   );
