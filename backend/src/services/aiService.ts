@@ -8,7 +8,7 @@ import { TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
 const OLLAMA_VISION_MODEL = process.env.OLLAMA_VISION_MODEL || 'llava';
-const CLASSIFIER_URL = process.env.CLASSIFIER_URL || 'http://localhost:8000';
+const CLASSIFIER_URL = process.env.CLASSIFIER_URL || 'http://localhost:8001';
 
 async function ollamaGenerate(
   prompt: string,

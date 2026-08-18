@@ -22,14 +22,15 @@ python train.py
 python serve.py
 ```
 
-Starts on `http://localhost:8000`. Keep this running (a 3rd terminal, next to
+Starts on `http://localhost:8001`. Keep this running (a 3rd terminal, next to
 backend and frontend). The backend calls it automatically for every incoming
-mail / WhatsApp message.
+mail / WhatsApp message. (Port 8000 is reserved for AILYSIS; override with
+`CLASSIFIER_PORT` if needed.)
 
 Quick test:
 
 ```bash
-curl -X POST http://localhost:8000/classify -H "Content-Type: application/json" \
+curl -X POST http://localhost:8001/classify -H "Content-Type: application/json" \
   -d "{\"subject\":\"Pricing\",\"body\":\"We want to buy your product, share plans\"}"
 # -> {"intent":"LEAD","confidence":0.7}
 ```
@@ -44,4 +45,4 @@ and re-run `python train.py` — they get merged with the seed data automaticall
 
 `aiService.classifyIntent()` calls this service first. If it's down, it falls back to
 Gemini, and finally to GENERAL — so a message is never lost.
-Configure the URL with `CLASSIFIER_URL` in `backend/.env` (default `http://localhost:8000`).
+Configure the URL with `CLASSIFIER_URL` in `backend/.env` (default `http://localhost:8001`).

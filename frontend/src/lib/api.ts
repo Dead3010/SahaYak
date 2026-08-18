@@ -102,4 +102,9 @@ export const api = {
       request<{ entry: import('../types').KnowledgeBaseEntry }>('PATCH', `/knowledge-base/${id}`, data),
     delete: (id: string) => request<{ message: string }>('DELETE', `/knowledge-base/${id}`),
   },
+
+  debug: {
+    // Hits a backend route that throws → backend reports it to AILYSIS. Dev-only.
+    triggerError: () => request<never>('GET', '/debug/error'),
+  },
 };

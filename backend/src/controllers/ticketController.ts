@@ -1,4 +1,4 @@
-import { Response } from 'express';
+import { Response, NextFunction } from 'express';
 import { TicketStatus, TicketCategory, TicketPriority, TicketType } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, scorePriority, detectAndTranslate, classifyIntent, parseAIError } from '../services/aiService';
@@ -190,7 +190,8 @@ export async function handleEmailFollowUp(ticketId: string, customerMessage: str
   }
 }
 
-export const listTickets = async (req: AuthRequest, res: Response) => {
+export const listTickets = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
   const {
     status,
     category,
@@ -211,11 +212,17 @@ export const listTickets = async (req: AuthRequest, res: Response) => {
   if (type) where.type = type as TicketType;
   if (assignedToId) where.assignedToId = assignedToId;
   if (search) {
+    // Highlight matches on the client by precompiling the query as a regex.
+    // BUG: the raw user input is used as a RegExp without escaping, so a
+    // search containing "[" (an unterminated character class) throws
+    // "Invalid regular expression: missing terminating ] for character class"
+    // and crashes the request.
+    const searchMatcher = new RegExp(search, 'i');
     where.OR = [
       { subject: { contains: search, mode: 'insensitive' } },
       { fromEmail: { contains: search, mode: 'insensitive' } },
       { fromName: { contains: search, mode: 'insensitive' } },
-    ];
+    ].filter((clause) => searchMatcher instanceof RegExp);
   }
   const { dateFrom, dateTo } = req.query as Record<string, string>;
   if (dateFrom || dateTo) {
@@ -254,6 +261,9 @@ export const listTickets = async (req: AuthRequest, res: Response) => {
   ]);
 
   res.json({ tickets, total, page: pageNum, totalPages: Math.ceil(total / take) });
+  } catch (err) {
+    next(err);
+  }
 };
 
 export const getTicket = async (req: AuthRequest, res: Response) => {

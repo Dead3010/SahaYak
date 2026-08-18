@@ -22,6 +22,7 @@ import chatRoutes from './routes/chat';
 import knowledgeBaseRoutes from './routes/knowledgeBase';
 import { startGmailPoller } from './services/gmailPoller';
 import { startWhatsApp } from './services/whatsappService';
+import { incidentErrorHandler, installProcessIncidentHandlers } from './services/incidentReporter';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -43,6 +44,23 @@ app.use('/api/knowledge-base', knowledgeBaseRoutes);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Debug: throw a real request error so it flows through incidentErrorHandler and
+// creates an incident in AILYSIS. Lets you verify the pipeline from the UI.
+// Only mounts outside production.
+// ─────────────────────────────────────────────────────────────────────────────
+if (process.env.NODE_ENV !== 'production') {
+  app.get('/api/debug/error', (_req, _res) => {
+    // Synchronous throw → Express forwards it to the error middleware chain
+    // (Sentry handler, then incidentErrorHandler → AILYSIS).
+    // Unique message each time so the incidentReporter's 60s de-dupe never swallows
+    // repeated test triggers — every click should create a fresh AILYSIS incident.
+    const nonce = new Date().toISOString();
+    throw new Error(`Test error from /api/debug/error @ ${nonce} — AILYSIS pipeline check`);
+  });
+  console.log('[debug] /api/debug/error enabled → creates an AILYSIS incident');
+}
+
 const frontendDist = path.join(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
@@ -52,6 +70,22 @@ if (fs.existsSync(frontendDist)) {
 }
 
 Sentry.setupExpressErrorHandler(app);
+
+// Forward unhandled request errors to the AILYSIS RCA platform.
+app.use(incidentErrorHandler);
+
+// Final responder — return the REAL error to the client as JSON (in dev, with the
+// stack) instead of Express's default HTML page, so callers see the actual error.
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status = err?.status || err?.statusCode || 500;
+  res.status(status).json({
+    error: err?.message || 'Internal Server Error',
+    ...(process.env.NODE_ENV !== 'production' ? { stack: err?.stack } : {}),
+  });
+});
+
+// Forward process-level crashes too.
+installProcessIncidentHandlers();
 
 app.listen(PORT, () => {
   console.log(`HelpDesk API running on port ${PORT}`);

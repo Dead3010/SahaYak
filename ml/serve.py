@@ -4,7 +4,8 @@ Serve the SahaYak intent classifier as a tiny local HTTP API.
 The Node backend calls this instead of Gemini to route tickets into
 Leads / Reports / Tickets — no API key, no rate limit, instant.
 
-Run:  python serve.py     (starts on http://localhost:8000)
+Run:  python serve.py     (starts on http://localhost:8001)
+      Override the port with CLASSIFIER_PORT, e.g. CLASSIFIER_PORT=8002 python serve.py
 
 Endpoints:
   GET  /health              -> {"status": "ok"}
@@ -12,6 +13,7 @@ Endpoints:
                                returns {"intent": "LEAD|REPORT|GENERAL", "confidence": 0.0-1.0}
 """
 
+import os
 from pathlib import Path
 
 import joblib
@@ -56,4 +58,6 @@ def classify():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=8000)
+    # Default 8001 so we don't collide with AILYSIS (which runs on 8000).
+    port = int(os.environ.get("CLASSIFIER_PORT", "8001"))
+    app.run(host="127.0.0.1", port=port)

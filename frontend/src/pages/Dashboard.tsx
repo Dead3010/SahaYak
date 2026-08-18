@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, TrendingUp, Bot, MessageSquare, CheckCircle2, Zap, Power } from 'lucide-react';
+import { ArrowRight, TrendingUp, Bot, MessageSquare, CheckCircle2, Zap, Power, Bug } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../hooks/useAuth';
 import { StatusBadge } from '../components/StatusBadge';
@@ -15,6 +16,23 @@ const cardStyle = {
 export default function Dashboard() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+
+  // Debug: hit a backend route that throws. The backend reports it to AILYSIS AND
+  // returns the real error, which we then surface in the UI (via the ErrorBoundary)
+  // instead of a fake "success" chip. (A frontend-only throw goes to Sentry, NOT AILYSIS.)
+  const [sending, setSending] = useState(false);
+  const [thrown, setThrown] = useState<Error | null>(null);
+  if (thrown) throw thrown; // surfaces the real backend error to the Sentry ErrorBoundary
+
+  const triggerBackendError = async () => {
+    setSending(true);
+    try {
+      await api.debug.triggerError();
+    } catch (e) {
+      setThrown(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
+
   const { data: stats, isLoading: loading } = useQuery({
     queryKey: ['tickets', 'stats'],
     queryFn: () => api.tickets.stats(),
@@ -50,6 +68,16 @@ export default function Dashboard() {
           <p className="text-sm mt-1" style={{ color: '#64748b' }}>Overview of your support operations</p>
         </div>
         <div className="flex items-center gap-2.5">
+          <button
+            onClick={triggerBackendError}
+            disabled={sending}
+            title="Trigger a real backend error (also reported to AILYSIS)"
+            className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-lg transition disabled:opacity-60"
+            style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}
+          >
+            <Bug className="w-3.5 h-3.5" />
+            {sending ? 'Triggering…' : 'Test Error'}
+          </button>
           {user?.role === 'ADMIN' && (
             <button
               onClick={() => toggleAutoReply.mutate(!autoReply)}

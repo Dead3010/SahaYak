@@ -40,7 +40,19 @@ export default function App() {
   const auth = useAuthProvider();
 
   return (
-    <Sentry.ErrorBoundary fallback={<div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Something went wrong. Our team has been notified.</div>}>
+    <Sentry.ErrorBoundary
+      fallback={({ error }) => (
+        <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6">
+          <p className="text-sm text-slate-500">Something went wrong. Our team has been notified.</p>
+          {import.meta.env.DEV && (
+            <pre className="max-w-3xl w-full overflow-auto text-left text-xs rounded-lg p-4"
+                 style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>
+              {error instanceof Error ? (error.stack || error.message) : String(error)}
+            </pre>
+          )}
+        </div>
+      )}
+    >
     <AuthContext.Provider value={auth}>
       <BrowserRouter>
         <Routes>
