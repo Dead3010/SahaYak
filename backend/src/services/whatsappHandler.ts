@@ -27,7 +27,7 @@ export interface IncomingWhatsApp {
   senderPhone: string;  // digits of the individual sender
   senderName: string;
   text?: string;
-  imageBase64?: string;
+  imagesBase64?: string[]; // one or more photos of the SAME issue (a WhatsApp album)
 }
 
 export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<void> {
@@ -39,10 +39,12 @@ export async function processIncomingWhatsApp(msg: IncomingWhatsApp): Promise<vo
   const replyTarget = chatId;
   const displayName = isGroup ? `${senderName} (Group)` : senderName;
 
-  // ── Image message (local vision model) ──────────────────────────────────────
-  if (msg.imageBase64) {
+  // ── Image message(s) (local vision model) ───────────────────────────────────
+  // One or more photos of the SAME issue (a WhatsApp album) → analyzed together into
+  // ONE ticket + ONE reply, instead of a separate reply per photo.
+  if (msg.imagesBase64 && msg.imagesBase64.length) {
     try {
-      const analysis = await analyzeWhatsAppImageBase64(msg.imageBase64, senderName);
+      const analysis = await analyzeWhatsAppImageBase64(msg.imagesBase64, senderName, msg.text);
 
       let groupProduct: Product | null = null;
       if (isGroup) {

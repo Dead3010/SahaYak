@@ -502,47 +502,103 @@ export interface ImageAnalysisResult {
 export async function analyzeWhatsAppImage(
   imageUrl: string,
   senderName: string,
-  mimeType = 'image/jpeg'
+  _mimeType = 'image/jpeg'
 ): Promise<ImageAnalysisResult> {
   const response = await fetch(imageUrl);
   if (!response.ok) throw new Error(`Failed to download image: ${response.status}`);
   const base64 = Buffer.from(await response.arrayBuffer()).toString('base64');
-  return analyzeWhatsAppImageBase64(base64, senderName, mimeType);
+  return analyzeWhatsAppImageBase64(base64, senderName);
 }
 
-// Same as analyzeWhatsAppImage but takes the image bytes directly as base64 — used by
-// the Baileys client, which downloads WhatsApp media into a Buffer (no public URL).
-export async function analyzeWhatsAppImageBase64(
-  base64: string,
-  senderName: string,
-  _mimeType = 'image/jpeg'
-): Promise<ImageAnalysisResult> {
+// Ask the vision model ONLY to describe the image(s) in plain text — the one thing it's
+// reliably good at. (Making llava emit a complex multi-field JSON in one shot is flaky:
+// it drops fields like `whatsappReply`, which forced a generic fallback.)
+// Accepts multiple images: WhatsApp albums arrive as several photos of ONE issue, so we
+// pass them all to the model at once and ask for a single combined description.
+async function describeImagesBase64(images: string[], senderName: string): Promise<string> {
+  const many = images.length > 1;
+  const prompt = many
+    ? `A user named "${senderName}" sent these ${images.length} images, which all relate to the SAME issue. Look at ALL of them together and describe, in 4-6 sentences, what they COLLECTIVELY show: any error or text messages (quote them verbatim), the app/screen/feature involved, and the single overall problem. Treat them as one issue, not separate ones. Plain text only — no markdown, no preamble.`
+    : `A user named "${senderName}" sent this image to a support chat. Look carefully and describe, in 3-5 sentences, exactly what it shows: any error or text messages (quote them verbatim), the app/screen/feature involved, and the problem that is visible. Plain text only — no markdown, no preamble.`;
   const res = await fetch(`${OLLAMA_URL}/api/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: OLLAMA_VISION_MODEL,
-      prompt: `You are a customer support agent. A user named "${senderName}" sent this image to show their issue. Look carefully at the image and respond ONLY with JSON in exactly this shape:
-{"subject":"<short 1-line title describing the issue visible in the image>","body":"## Issue from Image\\n\\nUser: ${senderName}\\n\\n**What is visible:** <describe what the image shows>\\n\\n**Probable Cause:** <what likely caused this>\\n\\n**Suggested Fix:** <step-by-step fix>","whatsappReply":"<friendly WhatsApp reply to the user explaining what you see and the fix, max 3-4 lines>"}`,
-      images: [base64],
-      format: 'json',
+      prompt,
+      images,
       stream: false,
       keep_alive: 0, // unload the heavy vision model right after — frees ~5 GB RAM (images are rare)
+      options: { temperature: 0.2 },
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(180_000),
   });
   if (!res.ok) throw new Error(`Ollama vision ${res.status}: ${await res.text().catch(() => '')}`);
   const data = (await res.json()) as { response?: string };
-  const text = stripFences((data.response || '').trim());
+  return (data.response || '').trim();
+}
 
+// Same as analyzeWhatsAppImage but takes the image bytes directly as base64 — used by
+// the Baileys client, which downloads WhatsApp media into a Buffer (no public URL).
+// Accepts a single base64 OR an array (a multi-photo album for ONE issue) so a burst of
+// photos produces ONE combined understanding, ONE ticket, and ONE reply.
+//
+// Two-step so ANY photo gets an understanding-based reply (not a canned one, and not
+// limited to the knowledge base): (1) vision model describes the image(s); (2) the text
+// model — which follows JSON instructions far more reliably — turns that description
+// into a subject, a structured ticket body, and a friendly WhatsApp reply.
+export async function analyzeWhatsAppImageBase64(
+  input: string | string[],
+  senderName: string,
+  captionText?: string
+): Promise<ImageAnalysisResult> {
+  const images = Array.isArray(input) ? input : [input];
+  const count = images.length;
+
+  let description = '';
   try {
-    const parsed = JSON.parse(text);
-    if (parsed.subject && parsed.body && parsed.whatsappReply) return parsed as ImageAnalysisResult;
-  } catch { /* fall through */ }
+    description = await describeImagesBase64(images, senderName);
+  } catch (err) {
+    // Vision model unreachable — still return a result so the customer gets a reply.
+    console.error('[AI] image describe failed:', err instanceof Error ? err.message : err);
+    return {
+      subject: count > 1 ? `Image support request (${count} photos)` : 'Image support request',
+      body: `## Issue from Image\n\nUser: ${senderName}\n\n(Could not analyze the image${count > 1 ? 's' : ''} automatically — vision model unavailable. Please review manually.)`,
+      whatsappReply: `Hi ${senderName}! We received your image${count > 1 ? 's' : ''} and our team will review it shortly. 🙏`,
+    };
+  }
 
+  const captionBlock = captionText ? `\n\nThe customer also wrote: "${captionText}"` : '';
+  const imagesNote = count > 1
+    ? `The customer sent ${count} images of the SAME issue; the description below already combines all of them. Write ONE reply for the whole issue.`
+    : '';
+
+  // Structure the visual description with the text model.
+  try {
+    const text = stripFences(await ollamaGenerate(
+      `A customer named "${senderName}" sent ${count > 1 ? `${count} images` : 'an image'} to support. ${imagesNote} Here is what ${count > 1 ? 'they' : 'it'} show(s):
+
+"${description}"${captionBlock}
+
+Reply to the customer based on what is in the image${count > 1 ? 's' : ''}. Respond ONLY with JSON in exactly this shape (no markdown, no code fences):
+{"subject":"<short 1-line title of the issue>","body":"<2-4 sentences: what is visible, the likely cause, and a fix — plain text>","whatsappReply":"<warm, helpful WhatsApp reply to ${senderName} that explains what you can see and gives a concrete next step or fix, max 3-4 lines>"}`,
+      { json: true, temperature: 0.4 }
+    ));
+    const parsed = JSON.parse(text);
+    if (parsed.subject && parsed.whatsappReply) {
+      return {
+        subject: String(parsed.subject),
+        body: String(parsed.body || description),
+        whatsappReply: String(parsed.whatsappReply),
+      };
+    }
+  } catch { /* fall through to a description-based reply */ }
+
+  // Structuring failed — still reply with what we actually saw in the image(s).
+  const shortDesc = description.length > 400 ? description.slice(0, 400) + '…' : description;
   return {
-    subject: 'Image support request',
-    body: `## Issue from Image\n\nUser: ${senderName}\n\n(AI could not analyze the image automatically. Please review manually.)`,
-    whatsappReply: `Hi ${senderName}! We received your image and our team will review it shortly. 🙏`,
+    subject: (description.split(/[.!?]/)[0] || 'Image support request').slice(0, 77),
+    body: `## Issue from Image${count > 1 ? 's' : ''}\n\nUser: ${senderName}\n\n**What is visible:** ${description}`,
+    whatsappReply: `Hi ${senderName}! 👋 From your image${count > 1 ? 's' : ''} I can see: ${shortDesc}\n\nCould you share a bit more detail so we can help you resolve it? 🙏`,
   };
 }

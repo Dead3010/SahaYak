@@ -4,3 +4,6 @@ dist/
 .env.local
 .env.test
 *.log
+
+# WhatsApp media
+uploads/

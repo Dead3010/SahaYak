@@ -21,6 +21,25 @@ import pino from 'pino';
 const logger = pino({ level: 'silent' });
 const AUTH_DIR = path.join(__dirname, '../../.baileys_auth');
 
+// Incoming WhatsApp media is written here and served by Express at /api/media/whatsapp
+// so the ticket chat view can render the actual image (not just a "Media" placeholder).
+export const WA_MEDIA_DIR = path.join(__dirname, '../../uploads/whatsapp');
+
+const MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png',
+  'image/webp': 'webp', 'image/gif': 'gif',
+};
+
+// Persist a media buffer to disk and return the URL the frontend can load it from.
+function saveMedia(buf: Buffer, id: string | null | undefined, mimetype?: string | null): string {
+  fs.mkdirSync(WA_MEDIA_DIR, { recursive: true });
+  const ext = MIME_EXT[(mimetype || '').toLowerCase()] || 'jpg';
+  const safeId = (id || `${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  const fileName = `${safeId}.${ext}`;
+  fs.writeFileSync(path.join(WA_MEDIA_DIR, fileName), buf);
+  return `/api/media/whatsapp/${fileName}`;
+}
+
 export interface WhatsAppMessage {
   type: 'incoming' | 'outgoing';
   textMessage: string;
@@ -39,6 +58,66 @@ let latestQr: string | null = null;
 // In-memory rolling buffer of recent messages per chat (WhatsApp has no history API).
 const recentMessages = new Map<string, WhatsAppMessage[]>();
 const contactNames = new Map<string, string>(); // digits -> pushName
+
+// ── Image batching ───────────────────────────────────────────────────────────
+// A WhatsApp album (multiple photos of ONE issue) is delivered as several separate
+// messages within a second or two. We buffer a chat's incoming images and flush them
+// as a single batch after a short quiet period, so they become ONE ticket + ONE reply
+// instead of one per photo.
+const IMAGE_BATCH_MS = Number(process.env.WA_IMAGE_BATCH_MS || 4000);
+
+interface ImageBatch {
+  senderPhone: string;
+  senderName: string;
+  images: string[];   // base64
+  captions: string[];
+  timer: NodeJS.Timeout;
+}
+const pendingImageBatches = new Map<string, ImageBatch>(); // key: chatId
+
+function queueIncomingImage(
+  chatId: string,
+  senderPhone: string,
+  senderName: string,
+  base64: string,
+  caption?: string
+): void {
+  const existing = pendingImageBatches.get(chatId);
+  if (existing) {
+    clearTimeout(existing.timer);
+    existing.images.push(base64);
+    if (caption) existing.captions.push(caption);
+    existing.senderName = senderName; // keep the most recent display name
+    existing.timer = setTimeout(() => void flushImageBatch(chatId), IMAGE_BATCH_MS);
+    return;
+  }
+  pendingImageBatches.set(chatId, {
+    senderPhone,
+    senderName,
+    images: [base64],
+    captions: caption ? [caption] : [],
+    timer: setTimeout(() => void flushImageBatch(chatId), IMAGE_BATCH_MS),
+  });
+}
+
+async function flushImageBatch(chatId: string): Promise<void> {
+  const batch = pendingImageBatches.get(chatId);
+  if (!batch) return;
+  pendingImageBatches.delete(chatId);
+  try {
+    const { processIncomingWhatsApp } = await import('./whatsappHandler');
+    await processIncomingWhatsApp({
+      chatId,
+      senderPhone: batch.senderPhone,
+      senderName: batch.senderName,
+      imagesBase64: batch.images,
+      text: batch.captions.join('\n') || undefined,
+    });
+    if (batch.images.length > 1) console.log(`[WhatsApp] Batched ${batch.images.length} images from ${batch.senderName} into one ticket`);
+  } catch (err) {
+    console.error('[WhatsApp] image batch error:', err instanceof Error ? err.message : err);
+  }
+}
 
 // ── jid helpers ──────────────────────────────────────────────────────────────
 function digitsOf(jid: string): string {
@@ -171,6 +250,17 @@ export async function startWhatsApp(): Promise<void> {
           imageMessage?.caption ||
           '';
 
+        // Download + persist the image FIRST so the chat message can carry a real
+        // downloadUrl — otherwise the frontend has nothing to render and shows a
+        // generic "Media" placeholder.
+        let downloadUrl: string | undefined;
+        let imageBase64: string | undefined;
+        if (imageMessage) {
+          const buf = (await downloadMediaMessage(m, 'buffer', {}, { logger, reuploadRequest: sock!.updateMediaMessage })) as Buffer;
+          imageBase64 = buf.toString('base64');
+          downloadUrl = saveMedia(buf, m.key.id, imageMessage.mimetype);
+        }
+
         pushRecent(chatId, {
           type: 'incoming',
           textMessage: text,
@@ -178,11 +268,14 @@ export async function startWhatsApp(): Promise<void> {
           senderName,
           isMedia: !!imageMessage,
           mediaType: imageMessage ? 'imageMessage' : undefined,
+          downloadUrl,
+          caption: imageMessage?.caption || undefined,
         });
 
-        if (imageMessage) {
-          const buf = (await downloadMediaMessage(m, 'buffer', {}, { logger, reuploadRequest: sock!.updateMediaMessage })) as Buffer;
-          await processIncomingWhatsApp({ chatId, senderPhone, senderName, imageBase64: buf.toString('base64') });
+        if (imageMessage && imageBase64) {
+          // Don't process each photo on its own — a WhatsApp album for ONE issue arrives
+          // as several messages in quick succession. Buffer them and flush as a batch.
+          queueIncomingImage(chatId, senderPhone, senderName, imageBase64, imageMessage.caption || undefined);
         } else if (text) {
           await processIncomingWhatsApp({ chatId, senderPhone, senderName, text });
         }

@@ -21,7 +21,7 @@ import webhookRoutes from './routes/webhooks';
 import chatRoutes from './routes/chat';
 import knowledgeBaseRoutes from './routes/knowledgeBase';
 import { startGmailPoller } from './services/gmailPoller';
-import { startWhatsApp } from './services/whatsappService';
+import { startWhatsApp, WA_MEDIA_DIR } from './services/whatsappService';
 import { incidentErrorHandler, installProcessIncidentHandlers } from './services/incidentReporter';
 
 const app = express();
@@ -41,6 +41,9 @@ app.use('/api/teams', teamRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/knowledge-base', knowledgeBaseRoutes);
+
+// Serve persisted WhatsApp media (images) so the ticket chat view can render them.
+app.use('/api/media/whatsapp', express.static(WA_MEDIA_DIR));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
