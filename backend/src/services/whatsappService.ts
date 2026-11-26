@@ -156,6 +156,38 @@ export async function sendWhatsAppMessage(phone: string, message: string): Promi
   pushRecent(jid, { type: 'outgoing', textMessage: message, timestamp: Math.floor(Date.now() / 1000), senderName: 'Support', isMedia: false });
 }
 
+// Send a file/image to a WhatsApp chat. Images go as photo messages, videos as video,
+// everything else as a document. Also recorded in the rolling buffer so it shows in the
+// in-app chat view (with downloadUrl when provided).
+export async function sendWhatsAppMedia(
+  phone: string,
+  buffer: Buffer,
+  mimetype: string,
+  filename: string,
+  opts: { caption?: string; downloadUrl?: string } = {}
+): Promise<void> {
+  const s = await waitForSock();
+  const jid = toJid(phone);
+  const isImage = mimetype.startsWith('image/');
+  const isVideo = mimetype.startsWith('video/');
+  const content = isImage
+    ? { image: buffer, caption: opts.caption }
+    : isVideo
+      ? { video: buffer, caption: opts.caption }
+      : { document: buffer, mimetype, fileName: filename, caption: opts.caption };
+  await s.sendMessage(jid, content as any);
+  pushRecent(jid, {
+    type: 'outgoing',
+    textMessage: opts.caption || filename,
+    timestamp: Math.floor(Date.now() / 1000),
+    senderName: 'Support',
+    isMedia: true,
+    mediaType: isImage ? 'imageMessage' : isVideo ? 'videoMessage' : 'documentMessage',
+    downloadUrl: opts.downloadUrl,
+    caption: opts.caption,
+  });
+}
+
 export async function getChatHistory(phone: string, count = 50): Promise<WhatsAppMessage[]> {
   const arr = recentMessages.get(toJid(phone)) || [];
   return arr.slice(-count);

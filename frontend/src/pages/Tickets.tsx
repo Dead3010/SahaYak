@@ -127,7 +127,16 @@ export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets
 
   const allTickets: Ticket[] = data?.tickets ?? [];
   const tickets = search
-    ? allTickets.filter(t => new RegExp(search, 'i').test(`${t.subject} ${t.fromName} ${t.fromEmail}`))
+    ? allTickets.filter(t => {
+        const num = search.replace(/^#/, '').trim();
+        if (/^\d+$/.test(num) && t.number === parseInt(num, 10)) return true;
+        try {
+          return new RegExp(search, 'i').test(`#${t.number} ${t.subject} ${t.fromName} ${t.fromEmail}`);
+        } catch {
+          // Fall back to a plain substring match if the query isn't a valid regex.
+          return `#${t.number} ${t.subject} ${t.fromName} ${t.fromEmail}`.toLowerCase().includes(search.toLowerCase());
+        }
+      })
     : allTickets;
   const total = data?.total ?? 0;
   const totalPages = data?.totalPages ?? 1;
@@ -299,7 +308,7 @@ export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets
         <div className="relative flex-1 min-w-52">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <Input
-            placeholder="Search tickets by subject, name or email…"
+            placeholder="Search by ticket #, subject, name or email…"
             value={search}
             onChange={(e) => { setSearch(e.target.value); resetPage(); }}
             className="pl-9 rounded-lg border-slate-200 focus:border-blue-400"
@@ -399,6 +408,9 @@ export default function Tickets({ typeFilter, title = 'Tickets', noun = 'tickets
                   {/* Ticket info */}
                   <td className="py-4 px-3">
                     <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-slate-400 tabular-nums shrink-0" title="Ticket number">
+                        #{String(ticket.number).padStart(4, '0')}
+                      </span>
                       <span className="text-sm font-semibold text-slate-800 group-hover:text-blue-600 transition-colors duration-150">
                         {ticket.subject}
                       </span>

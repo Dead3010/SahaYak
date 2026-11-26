@@ -49,8 +49,13 @@ export const api = {
     detectLanguage: (id: string) =>
       request<{ ticket: import('../types').Ticket }>('POST', `/tickets/${id}/detect-language`),
     delete: (id: string) => request<{ message: string }>('DELETE', `/tickets/${id}`),
-    addReply: (id: string, body: string, sendEmail: boolean) =>
-      request<{ reply: import('../types').Reply }>('POST', `/tickets/${id}/replies`, { body, sendEmail }),
+    addReply: (
+      id: string,
+      body: string,
+      sendEmail: boolean,
+      attachments?: { filename: string; mimeType: string; dataBase64: string }[],
+    ) =>
+      request<{ reply: import('../types').Reply }>('POST', `/tickets/${id}/replies`, { body, sendEmail, attachments }),
     addComment: (id: string, body: string) =>
       request<{ comment: import('../types').Reply }>('POST', `/tickets/${id}/comments`, { body }),
     stats: () => request<import('../types').DashboardStats>('GET', '/tickets/stats'),
@@ -101,6 +106,20 @@ export const api = {
     update: (id: string, data: Partial<{ title: string; content: string; category: string }>) =>
       request<{ entry: import('../types').KnowledgeBaseEntry }>('PATCH', `/knowledge-base/${id}`, data),
     delete: (id: string) => request<{ message: string }>('DELETE', `/knowledge-base/${id}`),
+  },
+
+  meetings: {
+    list: () => request<{ meetings: import('../types').Meeting[] }>('GET', '/meetings'),
+    get: (id: string) => request<{ meeting: import('../types').Meeting }>('GET', `/meetings/${id}`),
+    create: (data: { title: string; scheduledAt: string; withName: string; withContact?: string; agenda?: string; status?: string }) =>
+      request<{ meeting: import('../types').Meeting }>('POST', '/meetings', data),
+    update: (id: string, data: Partial<{ title: string; scheduledAt: string; withName: string; withContact: string; agenda: string; status: string }>) =>
+      request<{ meeting: import('../types').Meeting }>('PATCH', `/meetings/${id}`, data),
+    delete: (id: string) => request<{ message: string }>('DELETE', `/meetings/${id}`),
+    sendWhatsApp: (id: string, phone: string) =>
+      request<{ success: boolean }>('POST', `/meetings/${id}/whatsapp`, { phone }),
+    sendEmail: (id: string, email: string) =>
+      request<{ success: boolean }>('POST', `/meetings/${id}/email`, { email }),
   },
 
   debug: {

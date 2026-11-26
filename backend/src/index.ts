@@ -20,8 +20,10 @@ import teamRoutes from './routes/teams';
 import webhookRoutes from './routes/webhooks';
 import chatRoutes from './routes/chat';
 import knowledgeBaseRoutes from './routes/knowledgeBase';
+import meetingRoutes from './routes/meetings';
 import { startGmailPoller } from './services/gmailPoller';
 import { startWhatsApp, WA_MEDIA_DIR } from './services/whatsappService';
+import { ATTACHMENTS_DIR } from './lib/attachments';
 import { incidentErrorHandler, installProcessIncidentHandlers } from './services/incidentReporter';
 
 const app = express();
@@ -31,7 +33,8 @@ app.use(cors({
   origin: process.env.FRONTEND_URL || true,
   credentials: true,
 }));
-app.use(express.json());
+// Raised limit: reply attachments are sent as base64 in the JSON body.
+app.use(express.json({ limit: '30mb' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/tickets', ticketRoutes);
@@ -41,9 +44,13 @@ app.use('/api/teams', teamRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/knowledge-base', knowledgeBaseRoutes);
+app.use('/api/meetings', meetingRoutes);
 
 // Serve persisted WhatsApp media (images) so the ticket chat view can render them.
 app.use('/api/media/whatsapp', express.static(WA_MEDIA_DIR));
+
+// Serve files/images attached to replies.
+app.use('/api/media/attachments', express.static(ATTACHMENTS_DIR));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

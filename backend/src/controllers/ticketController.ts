@@ -5,7 +5,8 @@ import { classifyTicket, summarizeTicket, suggestReply, autoResolveFromKB, score
 import { getKbMarkdown, getKbEntries } from '../services/kbService';
 import { isAutoReplyEnabled } from '../services/settingsStore';
 import { sendEmail } from '../services/emailService';
-import { sendWhatsAppMessage, getChatHistory, getContactName } from '../services/whatsappService';
+import { sendWhatsAppMessage, sendWhatsAppMedia, getChatHistory, getContactName } from '../services/whatsappService';
+import { saveAttachment, MAX_FILE_BYTES, MAX_TOTAL_BYTES, type IncomingAttachment, type AttachmentMeta } from '../lib/attachments';
 import { prisma } from '../lib/prisma';
 
 // Route a ticket to the right human team/agent. Used when the AI can't (or shouldn't)
@@ -212,17 +213,18 @@ export const listTickets = async (req: AuthRequest, res: Response, next: NextFun
   if (type) where.type = type as TicketType;
   if (assignedToId) where.assignedToId = assignedToId;
   if (search) {
-    // Highlight matches on the client by precompiling the query as a regex.
-    // BUG: the raw user input is used as a RegExp without escaping, so a
-    // search containing "[" (an unterminated character class) throws
-    // "Invalid regular expression: missing terminating ] for character class"
-    // and crashes the request.
-    const searchMatcher = new RegExp(search, 'i');
-    where.OR = [
+    const or: Record<string, unknown>[] = [
       { subject: { contains: search, mode: 'insensitive' } },
       { fromEmail: { contains: search, mode: 'insensitive' } },
       { fromName: { contains: search, mode: 'insensitive' } },
-    ].filter((clause) => searchMatcher instanceof RegExp);
+    ];
+    // Also match the human-readable ticket number in any form the user might type:
+    // "42", "#42", "0042", or the padded "#0042" all find ticket number 42.
+    const digits = search.replace(/^#/, '').trim();
+    if (/^\d+$/.test(digits)) {
+      or.push({ number: parseInt(digits, 10) });
+    }
+    where.OR = or;
   }
   const { dateFrom, dateTo } = req.query as Record<string, string>;
   if (dateFrom || dateTo) {
@@ -423,25 +425,62 @@ export const suggestReplyHandler = async (req: AuthRequest, res: Response) => {
 };
 
 export const addReply = async (req: AuthRequest, res: Response) => {
-  const { body, sendEmail: doSend } = req.body;
-  if (!body) { res.status(400).json({ error: 'body is required' }); return; }
+  const { body, sendEmail: doSend, attachments: rawAttachments } = req.body as {
+    body?: string; sendEmail?: boolean; attachments?: IncomingAttachment[];
+  };
+  const incoming = Array.isArray(rawAttachments) ? rawAttachments.filter((a) => a?.dataBase64) : [];
+  // A reply must have text OR at least one attachment.
+  if (!body?.trim() && incoming.length === 0) {
+    res.status(400).json({ error: 'A reply needs text or at least one attachment.' });
+    return;
+  }
 
   const ticket = await prisma.ticket.findUnique({ where: { id: (req.params.id as string) } });
   if (!ticket) { res.status(404).json({ error: 'Ticket not found' }); return; }
+
+  // Persist attachments to disk; keep buffers in memory for sending out.
+  const savedMeta: AttachmentMeta[] = [];
+  const buffers: { filename: string; content: Buffer; contentType: string }[] = [];
+  let totalBytes = 0;
+  for (const a of incoming) {
+    const saved = saveAttachment(a);
+    if (saved.meta.size > MAX_FILE_BYTES) {
+      res.status(413).json({ error: `"${saved.meta.filename}" is too large (max 15 MB per file).` });
+      return;
+    }
+    totalBytes += saved.meta.size;
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      res.status(413).json({ error: 'Attachments exceed the 25 MB total limit.' });
+      return;
+    }
+    savedMeta.push(saved.meta);
+    buffers.push({ filename: saved.meta.filename, content: saved.buffer, contentType: saved.meta.mimeType });
+  }
+
+  const replyText = body?.trim() || '';
 
   let sentViaEmail = false;
   let sentViaWhatsApp = false;
   if (doSend) {
     if (ticket.source === 'WHATSAPP' && ticket.fromPhone) {
-      await sendWhatsAppMessage(ticket.fromPhone, body);
+      if (replyText) await sendWhatsAppMessage(ticket.fromPhone, replyText);
+      for (let i = 0; i < buffers.length; i++) {
+        const b = buffers[i];
+        await sendWhatsAppMedia(ticket.fromPhone, b.content, b.contentType, b.filename, {
+          // Attach the text as a caption on the first media if there was no separate text message.
+          caption: !replyText && i === 0 ? undefined : undefined,
+          downloadUrl: savedMeta[i].url,
+        });
+      }
       sentViaWhatsApp = true;
     } else {
       await sendEmail({
         to: ticket.fromEmail,
         toName: ticket.fromName,
         subject: ticket.subject,
-        body,
+        body: replyText || '(see attachment)',
         replyToTicketId: ticket.id,
+        attachments: buffers,
       });
       sentViaEmail = true;
     }
@@ -449,10 +488,11 @@ export const addReply = async (req: AuthRequest, res: Response) => {
 
   const reply = await prisma.reply.create({
     data: {
-      body,
+      body: replyText,
       isAI: false,
       sentViaEmail,
       sentViaWhatsApp,
+      attachments: savedMeta.length ? (savedMeta as unknown as object[]) : undefined,
       ticketId: ticket.id,
       authorId: req.user!.id,
     },

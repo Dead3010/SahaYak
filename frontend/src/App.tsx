@@ -11,6 +11,8 @@ import TicketDetail from './pages/TicketDetail';
 import Users from './pages/Users';
 import Teams from './pages/Teams';
 import KnowledgeBase from './pages/KnowledgeBase';
+import Meetings from './pages/Meetings';
+import MeetingDetail from './pages/MeetingDetail';
 import EmailSetup from './pages/EmailSetup';
 import Forbidden from './pages/Forbidden';
 
@@ -69,6 +71,7 @@ export default function App() {
             <Route path="/leads" element={<Leads />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/tickets/:id" element={<TicketDetail />} />
+            <Route path="/meetings/:id" element={<MeetingDetail />} />
             <Route
               path="/users"
               element={
@@ -90,6 +93,14 @@ export default function App() {
               element={
                 <RequireAdmin>
                   <KnowledgeBase />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="/meetings"
+              element={
+                <RequireAdmin>
+                  <Meetings />
                 </RequireAdmin>
               }
             />

@@ -1,12 +1,19 @@
 import { Resend } from 'resend';
 import nodemailer from 'nodemailer';
 
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 export interface SendEmailOptions {
   to: string;
   toName: string;
   subject: string;
   body: string;
   replyToTicketId?: string;
+  attachments?: EmailAttachment[];
 }
 
 // A Message-ID that embeds the ticket id. When the customer replies, their mail
@@ -35,6 +42,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
       text: options.body,
       html,
       ...(messageId ? { messageId } : {}),
+      ...(options.attachments?.length
+        ? { attachments: options.attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) }
+        : {}),
       // Mark as auto-generated so any inbox monitor (incl. our own poller) can tell
       // this is a support reply, not a fresh request — prevents auto-reply loops.
       headers: { 'Auto-Submitted': 'auto-generated' },
@@ -51,6 +61,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
     subject,
     text: options.body,
     html,
+    ...(options.attachments?.length
+      ? { attachments: options.attachments.map((a) => ({ filename: a.filename, content: a.content })) }
+      : {}),
     // Mark as auto-generated so any inbox monitor can tell this is a support reply,
     // not a fresh request — prevents auto-reply loops. The Message-ID embeds the ticket
     // id so the customer's reply threads back to the right ticket.

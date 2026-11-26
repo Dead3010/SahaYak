@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Headphones, Mail, LogOut, ChevronDown, HeadphonesIcon, Phone, Bug, CheckCircle2, Bell, Ticket, X, Check, CheckCheck, Menu } from 'lucide-react';
+import { Headphones, Mail, LogOut, ChevronDown, HeadphonesIcon, Phone, Bug, CheckCircle2, Bell, Ticket, X, Check, CheckCheck, Menu, Search } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../lib/api';
 import { cn } from '@/lib/utils';
@@ -29,6 +29,7 @@ const adminNavItems = [
   { to: '/users', label: 'Users', initials: 'Us', color: '#c2410c', bg: '#ffedd5', end: false },
   { to: '/teams', label: 'Teams', initials: 'Te', color: '#6d28d9', bg: '#ede9fe', end: false },
   { to: '/knowledge-base', label: 'Knowledge', initials: 'KB', color: '#0369a1', bg: '#e0f2fe', end: false },
+  { to: '/meetings', label: 'Meetings', initials: 'Me', color: '#0f766e', bg: '#ccfbf1', end: false },
 ];
 
 export default function Sidebar({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileOpen: (v: boolean) => void }) {
@@ -37,6 +38,31 @@ export default function Sidebar({ mobileOpen, setMobileOpen }: { mobileOpen: boo
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
+
+  // ── Global ticket search (works across ALL types — Lead, Report, General) ──
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const { data: searchData, isFetching: searchLoading } = useQuery({
+    queryKey: ['global-search', debouncedQuery],
+    queryFn: () => api.tickets.list({ search: debouncedQuery, limit: '8', sortBy: 'createdAt', sortOrder: 'desc' }),
+    enabled: debouncedQuery.length >= 1,
+  });
+  const searchResults = searchData?.tickets ?? [];
+
+  const goToTicket = (id: string) => {
+    setSearchQuery('');
+    setDebouncedQuery('');
+    setSearchOpen(false);
+    navigate(`/tickets/${id}`);
+  };
 
   const { data: newTickets } = useQuery({
     queryKey: ['tickets-new-notif'],
@@ -85,6 +111,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen }: { mobileOpen: boo
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setDropdownOpen(false);
       if (bellRef.current && !bellRef.current.contains(e.target as Node)) setBellOpen(false);
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearchOpen(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -147,6 +174,51 @@ export default function Sidebar({ mobileOpen, setMobileOpen }: { mobileOpen: boo
             <Headphones className="w-4 h-4 text-white" />
           </div>
           <span className="font-bold text-base" style={{ color: '#0f172a', letterSpacing: '-0.01em' }}>SahaYak AI</span>
+        </div>
+
+        {/* Global ticket search — jump to any ticket by number (#42) or subject */}
+        <div className="relative hidden sm:block flex-1 max-w-sm mx-4" ref={searchRef}>
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" style={{ color: '#94a3b8' }} />
+          <input
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
+            onFocus={() => setSearchOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchResults[0]) goToTicket(searchResults[0].id);
+              if (e.key === 'Escape') { setSearchOpen(false); (e.target as HTMLInputElement).blur(); }
+            }}
+            placeholder="Search ticket #42 or subject…"
+            className="w-full h-9 pl-9 pr-3 rounded-lg text-sm transition-all focus:outline-none"
+            style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', color: '#0f172a' }}
+          />
+          {searchOpen && debouncedQuery && (
+            <div
+              className="absolute left-0 right-0 mt-2 rounded-xl overflow-hidden max-h-96 overflow-y-auto"
+              style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 8px 24px rgba(0,0,0,0.10)', zIndex: 60 }}
+            >
+              {searchResults.length > 0 ? (
+                searchResults.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => goToTicket(t.id)}
+                    className="w-full text-left px-3 py-2.5 border-b border-slate-50 flex items-center gap-2.5 transition-colors duration-150 hover:bg-blue-50/50"
+                  >
+                    <span className="text-xs font-bold tabular-nums shrink-0" style={{ color: '#94a3b8' }}>
+                      #{String(t.number).padStart(4, '0')}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-medium text-slate-800 truncate">{t.subject}</span>
+                      <span className="block text-xs text-slate-400 truncate">{t.fromName} · {t.type}</span>
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <div className="px-3 py-4 text-center text-sm text-slate-400">
+                  {searchLoading ? 'Searching…' : 'No tickets found'}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Notification Bell + User pill */}

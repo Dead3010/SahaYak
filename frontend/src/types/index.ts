@@ -25,6 +25,13 @@ export interface User {
   createdAt: string;
 }
 
+export interface Attachment {
+  filename: string;
+  url: string;
+  mimeType: string;
+  size: number;
+}
+
 export interface Reply {
   id: string;
   body: string;
@@ -32,12 +39,14 @@ export interface Reply {
   isInternal: boolean;
   sentViaEmail: boolean;
   sentViaWhatsApp: boolean;
+  attachments?: Attachment[] | null;
   createdAt: string;
   author: { id: string; name: string } | null;
 }
 
 export interface Ticket {
   id: string;
+  number: number;
   subject: string;
   body: string;
   status: TicketStatus;
@@ -73,6 +82,40 @@ export interface KnowledgeBaseEntry {
   category: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type MeetingStatus = 'UPCOMING' | 'DONE' | 'CANCELLED';
+
+export interface Meeting {
+  id: string;
+  title: string;
+  scheduledAt: string;
+  withName: string;
+  withContact: string | null;
+  agenda: string | null;
+  status: MeetingStatus;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
+
+  // MeetMind AI analysis (present when source === 'MEETMIND')
+  source?: string | null;
+  summary?: string | null;
+  topic?: string | null;
+  priority?: string | null;
+  sentiment?: string | null;
+  conclusion?: string | null;
+  durationEstimate?: string | null;
+  actionItems?: string[] | null;
+  keyDecisions?: string[] | null;
+  mom?: { agenda?: string; attendees?: string[]; discussion_points?: string[] } | null;
+  conversationFlow?: Array<{ speaker: string; text: string }> | null;
+  speakerSentiments?: Record<string, string> | null;
+  membersCount?: number | null;
+  memberNames?: string[] | null;
+  transcript?: string | null;
+  screenshotUrl?: string | null;
+  screenshots?: Array<{ url: string; filename?: string; label?: string; capturedAt?: string }> | null;
 }
 
 export interface DashboardStats {

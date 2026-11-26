@@ -53,6 +53,12 @@ enum TicketType {
   GENERAL
 }
 
+enum MeetingStatus {
+  UPCOMING
+  DONE
+  CANCELLED
+}
+
 model Team {
   id        String         @id @default(cuid())
   name      String
@@ -83,10 +89,12 @@ model User {
 
   assignedTickets Ticket[] @relation("AssignedTo")
   replies         Reply[]
+  meetings        Meeting[]
 }
 
 model Ticket {
   id             String         @id @default(cuid())
+  number         Int            @unique @default(autoincrement())
   subject        String
   body           String
   status         TicketStatus   @default(NEW)
@@ -127,6 +135,8 @@ model Reply {
   isInternal   Boolean  @default(false)
   sentViaEmail     Boolean  @default(false)
   sentViaWhatsApp  Boolean  @default(false)
+  // Array of { filename, url, mimeType, size } for files/images attached to this reply.
+  attachments  Json?
   createdAt    DateTime @default(now())
 
   ticket   Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
@@ -141,6 +151,43 @@ model KnowledgeBase {
   title     String
   content   String
   category  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Meeting {
+  id          String        @id @default(cuid())
+  title       String
+  scheduledAt DateTime
+  withName    String
+  withContact String?
+  agenda      String?
+  status      MeetingStatus @default(UPCOMING)
+
+  // MeetMind AI analysis (populated via POST /api/meetings/ingest)
+  source            String?   // e.g. "MEETMIND"
+  summary           String?
+  topic             String?
+  priority          String?
+  sentiment         String?
+  conclusion        String?
+  durationEstimate  String?
+  actionItems       Json?
+  keyDecisions      Json?
+  mom               Json?
+  conversationFlow  Json?
+  speakerSentiments Json?
+  membersCount      Int?
+  memberNames       String[]
+  transcript        String?
+  screenshotUrl     String?
+  // All screenshots attached to this meeting (app preview + screen-share auto
+  // captures). Each item: { url, filename, label, capturedAt }.
+  screenshots       Json?
+
+  createdBy   User?   @relation(fields: [createdById], references: [id])
+  createdById String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

@@ -11,6 +11,47 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 
+interface AttachmentDraft {
+  id: string;
+  filename: string;
+  mimeType: string;
+  dataBase64: string;
+  size: number;
+  previewUrl?: string; // object URL for image previews
+}
+
+const MAX_ATTACH_MB = 15;
+
+// Read picked File objects into base64 drafts. Skips files over the size limit and
+// reports their names via onTooLarge.
+async function readFilesToDrafts(files: FileList, onTooLarge: (name: string) => void): Promise<AttachmentDraft[]> {
+  const drafts: AttachmentDraft[] = [];
+  for (const file of Array.from(files)) {
+    if (file.size > MAX_ATTACH_MB * 1024 * 1024) { onTooLarge(file.name); continue; }
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(((reader.result as string).split(',')[1]) || '');
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    drafts.push({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      filename: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      dataBase64,
+      size: file.size,
+      previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
+    });
+  }
+  return drafts;
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export default function TicketDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -24,6 +65,12 @@ export default function TicketDetail() {
   const [updateForm, setUpdateForm] = useState({ status: '', category: '', assignedToId: '', priority: '', product: '', type: '' });
   const [showUpdate, setShowUpdate] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
+
+  // Reply attachments — separate drafts for the main composer and the WhatsApp mini window.
+  const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
+  const [waAttachments, setWaAttachments] = useState<AttachmentDraft[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const waFileInputRef = useRef<HTMLInputElement>(null);
 
   const [waReplyBody, setWaReplyBody] = useState('');
   const [waReplyError, setWaReplyError] = useState('');
@@ -154,11 +201,17 @@ export default function TicketDetail() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['tickets'] }); navigate('/tickets'); },
   });
   const replyMutation = useMutation({
-    mutationFn: ({ body, sendEmail }: { body: string; sendEmail: boolean }) =>
-      api.tickets.addReply(id!, body, sendEmail),
+    mutationFn: ({ body, sendEmail, attachments }: { body: string; sendEmail: boolean; attachments?: AttachmentDraft[] }) =>
+      api.tickets.addReply(
+        id!,
+        body,
+        sendEmail,
+        attachments?.map((a) => ({ filename: a.filename, mimeType: a.mimeType, dataBase64: a.dataBase64 })),
+      ),
     onSuccess: () => {
       setReplyBody(''); setSendEmail(false); setError('');
       setWaReplyBody(''); setWaReplyError('');
+      setAttachments([]); setWaAttachments([]);
       invalidate();
       if (data?.ticket?.source === 'WHATSAPP') {
         setTimeout(() => {
@@ -267,6 +320,9 @@ export default function TicketDetail() {
             <div className="flex items-start justify-between gap-4 flex-wrap">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap mb-2">
+                  <span className="text-sm font-bold text-slate-400 tabular-nums shrink-0" title="Ticket number">
+                    #{String(ticket.number).padStart(4, '0')}
+                  </span>
                   <h1 className="text-lg font-bold text-slate-900 leading-snug">{ticket.subject}</h1>
                   {showUpdate ? (
                     <button onClick={() => setShowUpdate(false)}
@@ -503,35 +559,80 @@ export default function TicketDetail() {
               </div>
 
               {/* Reply box */}
-              <div style={{ backgroundColor: '#F0F0F0' }} className="px-3 py-2 flex items-end gap-2 border-t border-slate-200">
-                <textarea
-                  rows={1}
-                  value={waReplyBody}
-                  onChange={(e) => { setWaReplyBody(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      if (waReplyBody.trim() && !replyMutation.isPending) {
-                        replyMutation.mutate({ body: waReplyBody, sendEmail: true });
-                      }
-                    }
+              <div style={{ backgroundColor: '#F0F0F0' }} className="border-t border-slate-200">
+                {/* Attachment previews */}
+                {waAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2 px-3 pt-2">
+                    {waAttachments.map((a) => (
+                      <div key={a.id} className="relative flex items-center gap-2 pl-2 pr-6 py-1 rounded-lg border border-slate-200 bg-white max-w-[180px]">
+                        {a.previewUrl ? (
+                          <img src={a.previewUrl} alt={a.filename} className="w-7 h-7 rounded object-cover shrink-0" />
+                        ) : (
+                          <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <span className="text-[11px] font-medium text-slate-700 truncate">{a.filename}</span>
+                        <button
+                          type="button"
+                          onClick={() => setWaAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                          className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500"
+                          title="Remove"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <input
+                  ref={waFileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={async (e) => {
+                    if (!e.target.files?.length) return;
+                    const drafts = await readFilesToDrafts(e.target.files, (name) => setWaReplyError(`"${name}" is too large (max ${MAX_ATTACH_MB} MB).`));
+                    setWaAttachments((prev) => [...prev, ...drafts]);
+                    e.target.value = '';
                   }}
-                  placeholder="Type a message…"
-                  className="flex-1 resize-none bg-white rounded-2xl px-4 py-2 text-sm text-slate-800 outline-none border-0 shadow-sm leading-snug overflow-hidden"
-                  style={{ minHeight: '40px', maxHeight: '120px' }}
                 />
-                <button
-                  onClick={() => {
-                    if (waReplyBody.trim() && !replyMutation.isPending) {
-                      replyMutation.mutate({ body: waReplyBody, sendEmail: true });
-                    }
-                  }}
-                  disabled={replyMutation.isPending || !waReplyBody.trim()}
-                  style={{ backgroundColor: '#075E54' }}
-                  className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 disabled:opacity-40 transition-opacity"
-                >
-                  <Send className="w-4 h-4 text-white" />
-                </button>
+                <div className="px-3 py-2 flex items-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => waFileInputRef.current?.click()}
+                    title="Attach files or images"
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-slate-500 hover:text-[#075E54] hover:bg-white transition-colors"
+                  >
+                    <Paperclip className="w-5 h-5" />
+                  </button>
+                  <textarea
+                    rows={1}
+                    value={waReplyBody}
+                    onChange={(e) => { setWaReplyBody(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        if ((waReplyBody.trim() || waAttachments.length > 0) && !replyMutation.isPending) {
+                          replyMutation.mutate({ body: waReplyBody, sendEmail: true, attachments: waAttachments });
+                        }
+                      }
+                    }}
+                    placeholder="Type a message…"
+                    className="flex-1 resize-none bg-white rounded-2xl px-4 py-2 text-sm text-slate-800 outline-none border-0 shadow-sm leading-snug overflow-hidden"
+                    style={{ minHeight: '40px', maxHeight: '120px' }}
+                  />
+                  <button
+                    onClick={() => {
+                      if ((waReplyBody.trim() || waAttachments.length > 0) && !replyMutation.isPending) {
+                        replyMutation.mutate({ body: waReplyBody, sendEmail: true, attachments: waAttachments });
+                      }
+                    }}
+                    disabled={replyMutation.isPending || (!waReplyBody.trim() && waAttachments.length === 0)}
+                    style={{ backgroundColor: '#075E54' }}
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 disabled:opacity-40 transition-opacity"
+                  >
+                    <Send className="w-4 h-4 text-white" />
+                  </button>
+                </div>
               </div>
               {waReplyError && (
                 <p className="text-xs text-red-600 px-4 py-1">{waReplyError}</p>
@@ -590,7 +691,26 @@ export default function TicketDetail() {
                       )}
                       <span className="text-xs text-slate-400 ml-auto">{new Date(reply.createdAt).toLocaleString()}</span>
                     </div>
-                    <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{reply.body}</p>
+                    {reply.body && <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{reply.body}</p>}
+                    {reply.attachments && reply.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mt-3">
+                        {reply.attachments.map((att, idx) => (
+                          att.mimeType.startsWith('image/') ? (
+                            <a key={idx} href={att.url} target="_blank" rel="noreferrer" className="block" title={att.filename}>
+                              <img src={att.url} alt={att.filename} className="max-w-[160px] max-h-[160px] rounded-lg border border-slate-200 object-cover hover:opacity-90 transition-opacity" />
+                            </a>
+                          ) : (
+                            <a key={idx} href={att.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50 transition-colors max-w-[220px]">
+                              <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                              <span className="min-w-0">
+                                <span className="block text-xs font-medium text-slate-700 truncate">{att.filename}</span>
+                                <span className="block text-[10px] text-slate-400">{formatBytes(att.size)}</span>
+                              </span>
+                            </a>
+                          )
+                        ))}
+                      </div>
+                    )}
                   </div>
                   );
                 })}
@@ -620,6 +740,48 @@ export default function TicketDetail() {
                 {interimText}…
               </p>
             )}
+
+            {/* Attachment previews */}
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {attachments.map((a) => (
+                  <div key={a.id} className="relative group flex items-center gap-2 pl-2 pr-7 py-1.5 rounded-lg border border-slate-200 bg-slate-50 max-w-[220px]">
+                    {a.previewUrl ? (
+                      <img src={a.previewUrl} alt={a.filename} className="w-8 h-8 rounded object-cover shrink-0" />
+                    ) : (
+                      <FileText className="w-5 h-5 text-slate-400 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-700 truncate">{a.filename}</p>
+                      <p className="text-[10px] text-slate-400">{formatBytes(a.size)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                      title="Remove"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Hidden file input for the main composer */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={async (e) => {
+                if (!e.target.files?.length) return;
+                const drafts = await readFilesToDrafts(e.target.files, (name) => setError(`"${name}" is too large (max ${MAX_ATTACH_MB} MB).`));
+                setAttachments((prev) => [...prev, ...drafts]);
+                e.target.value = '';
+              }}
+            />
+
             <div className="flex items-center justify-between mt-3">
               <label className="flex items-center gap-2 text-sm text-slate-500 cursor-pointer select-none hover:text-slate-700 transition-colors duration-150">
                 <input
@@ -635,6 +797,15 @@ export default function TicketDetail() {
                 )}
               </label>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Attach files or images"
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border bg-white text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-all duration-150"
+                >
+                  <Paperclip className="w-3.5 h-3.5" />
+                  Attach
+                </button>
                 {speechSupported && (
                   <button
                     type="button"
@@ -661,8 +832,8 @@ export default function TicketDetail() {
                   </button>
                 )}
                 <Button
-                  onClick={() => replyMutation.mutate({ body: replyBody, sendEmail })}
-                  disabled={replyMutation.isPending || !replyBody.trim()}
+                  onClick={() => replyMutation.mutate({ body: replyBody, sendEmail, attachments })}
+                  disabled={replyMutation.isPending || (!replyBody.trim() && attachments.length === 0)}
                   size="sm"
                   className="rounded-full font-semibold px-5 transition-all duration-150"
                 >
